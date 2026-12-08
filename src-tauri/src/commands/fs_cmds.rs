@@ -94,3 +94,28 @@ pub fn show_in_explorer(path: String) -> AppResult<()> {
     }
     Ok(())
 }
+
+#[tauri::command]
+pub fn open_external_url(url: String) -> AppResult<()> {
+    let lower = url.trim().to_ascii_lowercase();
+    if !(lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:")) {
+        return Err(crate::error::AppError::InvalidPath(
+            "Unsupported URL protocol".to_string(),
+        ));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn()?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(&url).spawn()?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open").arg(&url).spawn()?;
+    }
+    Ok(())
+}

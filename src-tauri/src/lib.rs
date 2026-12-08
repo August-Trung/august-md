@@ -96,6 +96,7 @@ pub fn run() {
             commands::fs_cmds::check_path_type,
             commands::fs_cmds::scan_agent_artifacts,
             commands::fs_cmds::show_in_explorer,
+            commands::fs_cmds::open_external_url,
             commands::db_cmds::get_app_bootstrap,
             commands::db_cmds::save_setting,
             commands::db_cmds::upsert_workspace,

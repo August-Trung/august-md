@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import mermaid from 'mermaid'
 import { diffLines } from 'diff'
 import { stripVietnameseAccents } from '@/services/markdownEngine'
+import { tauriCommands } from '@/services/tauriCommands'
 import { useUiStore } from '@/stores/uiStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import type { OpenTabState, ReviewTag } from '@/types/markdown'
@@ -554,7 +555,12 @@ function handleArticleClick(e: MouseEvent) {
       heading?.scrollIntoView({ behavior: 'smooth', block: 'start' })
       return
     }
-    if (!/^(https?:|mailto:|data:|blob:)/i.test(href) && activeTab.value?.dirPath) {
+    if (/^(https?:|mailto:)/i.test(href)) {
+      e.preventDefault()
+      tauriCommands.openExternalUrl(href)
+      return
+    }
+    if (!/^(data:|blob:)/i.test(href) && activeTab.value?.dirPath) {
       const [filePart] = href.split('#')
       if (/\.(md|markdown|mdx|mkd|mdown)$/i.test(filePart)) {
         e.preventDefault()

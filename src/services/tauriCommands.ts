@@ -94,6 +94,10 @@ export const tauriCommands = {
     return invoke('show_in_explorer', { path })
   },
 
+  openExternalUrl(url: string): Promise<void> {
+    return invoke('open_external_url', { url })
+  },
+
   listReviewComments(filePath: string): Promise<ReviewCommentRecord[]> {
     return invoke('list_review_comments', { filePath })
   },
