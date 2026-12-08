@@ -13,35 +13,35 @@ const workspaceName = computed(() => {
 
 <template>
   <aside class="amd-left-sidebar d-flex flex-column">
-    <div class="amd-mode-bar d-flex align-center px-2 py-1 ga-1">
+    <div class="amd-mode-bar d-flex align-center px-1 py-1 ga-1">
       <v-btn
-        size="small"
-        class="flex-grow-1"
+        size="x-small"
+        class="flex-grow-1 px-1"
         :variant="ws.leftMode === 'files' ? 'tonal' : 'text'"
         :color="ws.leftMode === 'files' ? 'primary' : undefined"
         @click="ws.leftMode = 'files'"
       >
-        <v-icon start size="16">mdi-folder-outline</v-icon>
+        <v-icon start size="14">mdi-folder-outline</v-icon>
         Files
       </v-btn>
       <v-btn
-        size="small"
-        class="flex-grow-1"
+        size="x-small"
+        class="flex-grow-1 px-1"
         :variant="ws.leftMode === 'search' ? 'tonal' : 'text'"
         :color="ws.leftMode === 'search' ? 'primary' : undefined"
         @click="ws.leftMode = 'search'"
       >
-        <v-icon start size="16">mdi-magnify</v-icon>
+        <v-icon start size="14">mdi-magnify</v-icon>
         Search
       </v-btn>
       <v-btn
-        size="small"
-        class="flex-grow-1"
+        size="x-small"
+        class="flex-grow-1 px-1"
         :variant="ws.leftMode === 'recent' ? 'tonal' : 'text'"
         :color="ws.leftMode === 'recent' ? 'primary' : undefined"
         @click="ws.leftMode = 'recent'"
       >
-        <v-icon start size="16">mdi-history</v-icon>
+        <v-icon start size="14">mdi-history</v-icon>
         Recent
       </v-btn>
     </div>

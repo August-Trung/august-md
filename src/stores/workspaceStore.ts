@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, reactive, ref } from 'vue'
 import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialog'
 import { tauriCommands } from '@/services/tauriCommands'
 import {
@@ -120,7 +120,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
 
     const fileName = filePath.split(/[\\/]/).pop() ?? filePath
-    const newTab: OpenTabState = {
+    const newTab = reactive<OpenTabState>({
       id: generateTabId(),
       filePath,
       fileName,
@@ -133,7 +133,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       modifiedAt: '',
       sizeBytes: 0,
       lineCount: 0,
-    }
+    })
 
     tabs.value.push(newTab)
     activeTabId.value = newTab.id
