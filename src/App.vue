@@ -51,7 +51,7 @@ function handleKeydown(e: KeyboardEvent) {
   } else if (key === 'f') {
     if (ws.activeTab) {
       e.preventDefault()
-      ui.findOpen = true
+      ui.triggerFindFocus()
     }
   } else if (key === 'w') {
     if (ws.activeTabId) {

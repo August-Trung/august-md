@@ -1,14 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import TreeItemRow from '@/components/TreeItemRow.vue'
 
 const ws = useWorkspaceStore()
-
-const workspaceName = computed(() => {
-  if (!ws.currentWorkspacePath) return 'No Folder Open'
-  return ws.currentWorkspacePath.split(/[\\/]/).pop() ?? ws.currentWorkspacePath
-})
 </script>
 
 <template>
@@ -46,37 +40,23 @@ const workspaceName = computed(() => {
       </v-btn>
     </div>
 
-    <!-- FILES MODE -->
+    <!-- FILES MODE (Multi-Folder Project Tree) -->
     <template v-if="ws.leftMode === 'files'">
       <div class="d-flex align-center justify-space-between px-3 py-2">
-        <span
-          class="text-caption font-weight-bold text-uppercase text-truncate"
-          :title="ws.currentWorkspacePath ?? ''"
-        >
-          {{ workspaceName }}
+        <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
+          Projects
         </span>
-        <div class="d-flex align-center">
-          <v-btn
-            v-if="ws.currentWorkspacePath"
-            icon
-            size="x-small"
-            title="Refresh folder"
-            @click="ws.refreshWorkspaceTree"
-          >
-            <v-icon size="15">mdi-refresh</v-icon>
-          </v-btn>
-          <v-btn
-            icon
-            size="x-small"
-            title="Open Folder"
-            @click="ws.pickAndOpenFolder"
-          >
-            <v-icon size="15">mdi-folder-open-outline</v-icon>
-          </v-btn>
-        </div>
+        <v-btn
+          icon
+          size="x-small"
+          title="Add Folder to Workspace"
+          @click="ws.pickAndOpenFolder"
+        >
+          <v-icon size="16">mdi-folder-plus-outline</v-icon>
+        </v-btn>
       </div>
 
-      <div v-if="ws.currentWorkspacePath" class="px-2 pb-2">
+      <div v-if="ws.openWorkspaces.length > 0" class="px-2 pb-2">
         <v-text-field
           v-model="ws.treeFilter"
           placeholder="Filter files..."
@@ -89,40 +69,81 @@ const workspaceName = computed(() => {
       </div>
 
       <div class="amd-sidebar-scroll flex-grow-1">
-        <v-progress-linear v-if="ws.workspaceLoading" indeterminate color="primary" />
-
         <div
-          v-if="!ws.currentWorkspacePath"
+          v-if="ws.openWorkspaces.length === 0"
           class="pa-4 text-center text-body-2 text-medium-emphasis"
         >
-          <p class="mb-3">Open a folder to browse Markdown files.</p>
+          <p class="mb-3">Add one or more folders to browse Markdown files.</p>
           <v-btn
             color="primary"
             variant="tonal"
             size="small"
-            prepend-icon="mdi-folder-open"
+            prepend-icon="mdi-folder-plus-outline"
             @click="ws.pickAndOpenFolder"
           >
-            Open Folder
+            Add Folder
           </v-btn>
         </div>
 
         <div
-          v-else-if="ws.workspaceTree.length === 0 && !ws.workspaceLoading"
-          class="pa-4 text-center text-caption text-medium-emphasis"
+          v-for="folder in ws.openWorkspaces"
+          :key="folder.id"
+          class="amd-ws-group mb-1"
         >
-          No Markdown (.md) files found in this folder.
-        </div>
+          <div
+            class="amd-ws-root-row d-flex align-center px-2"
+            :title="folder.rootPath"
+            @click="folder.expanded = !folder.expanded"
+          >
+            <v-icon size="16" class="mr-1 opacity-75">
+              {{ folder.expanded || ws.treeFilter ? 'mdi-chevron-down' : 'mdi-chevron-right' }}
+            </v-icon>
+            <v-icon size="16" class="mr-2" color="primary">
+              {{ folder.expanded || ws.treeFilter ? 'mdi-folder-open-outline' : 'mdi-folder-outline' }}
+            </v-icon>
+            <span class="amd-ws-name text-truncate flex-grow-1 font-weight-medium">
+              {{ folder.name }}
+            </span>
+            <div class="amd-ws-actions d-flex align-center">
+              <v-btn
+                icon
+                size="x-small"
+                title="Refresh folder"
+                @click.stop="ws.refreshWorkspaceFolder(folder.id)"
+              >
+                <v-icon size="13">mdi-refresh</v-icon>
+              </v-btn>
+              <v-btn
+                icon
+                size="x-small"
+                title="Remove folder from tree"
+                @click.stop="ws.removeWorkspaceFolder(folder.id)"
+              >
+                <v-icon size="13">mdi-close</v-icon>
+              </v-btn>
+            </div>
+          </div>
 
-        <TreeItemRow
-          v-for="node in ws.workspaceTree"
-          :key="node.path"
-          :node="node"
-          :depth="0"
-          :active-file-path="ws.activeTab?.filePath ?? null"
-          :filter-text="ws.treeFilter"
-          @open-file="ws.openFile($event)"
-        />
+          <v-progress-linear v-if="folder.loading" indeterminate color="primary" height="2" />
+
+          <template v-if="folder.expanded || ws.treeFilter">
+            <div
+              v-if="folder.tree.length === 0 && !folder.loading"
+              class="pl-8 py-1 text-caption text-medium-emphasis"
+            >
+              No .md files
+            </div>
+            <TreeItemRow
+              v-for="node in folder.tree"
+              :key="node.path"
+              :node="node"
+              :depth="1"
+              :active-file-path="ws.activeTab?.filePath ?? null"
+              :filter-text="ws.treeFilter"
+              @open-file="ws.openFile($event)"
+            />
+          </template>
+        </div>
       </div>
     </template>
 
@@ -131,7 +152,7 @@ const workspaceName = computed(() => {
       <div class="pa-2">
         <v-text-field
           v-model="ws.searchQuery"
-          placeholder="Search in workspace (Enter)"
+          placeholder="Search across folders (Enter)"
           density="compact"
           variant="outlined"
           hide-details
@@ -145,10 +166,10 @@ const workspaceName = computed(() => {
         <v-progress-linear v-if="ws.searchLoading" indeterminate color="primary" />
 
         <div
-          v-if="!ws.currentWorkspacePath"
+          v-if="ws.openWorkspaces.length === 0"
           class="pa-4 text-center text-caption text-medium-emphasis"
         >
-          Open a workspace folder first to search across files.
+          Add a folder first to search across files.
         </div>
 
         <div
@@ -253,6 +274,29 @@ const workspaceName = computed(() => {
 .amd-sidebar-scroll {
   overflow-y: auto;
   overflow-x: hidden;
+}
+
+.amd-ws-root-row {
+  height: 32px;
+  margin: 1px 6px;
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 13px;
+  color: rgb(var(--v-theme-on-surface));
+}
+
+.amd-ws-root-row:hover {
+  background: rgba(var(--v-theme-on-surface), 0.06);
+}
+
+.amd-ws-actions {
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.amd-ws-root-row:hover .amd-ws-actions {
+  opacity: 1;
 }
 
 .amd-search-file {

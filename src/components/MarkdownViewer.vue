@@ -26,11 +26,11 @@ const activeTab = computed(() => ws.activeTab)
 const contentMaxWidth = computed(() => {
   switch (ui.settings.contentWidth) {
     case 'narrow':
-      return '680px'
+      return '720px'
     case 'medium':
-      return '840px'
+      return '940px'
     case 'wide':
-      return '1080px'
+      return '1180px'
     case 'full':
       return '100%'
   }
@@ -260,19 +260,29 @@ function updateScrollSpyAndProgress() {
     maxScroll > 0 ? Math.min(100, Math.round((container.scrollTop / maxScroll) * 100)) : 0
 
   if (articleEl.value) {
-    const headings = articleEl.value.querySelectorAll<HTMLElement>(
-      'h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]',
+    const headings = Array.from(
+      articleEl.value.querySelectorAll<HTMLElement>(
+        'h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]',
+      ),
     )
-    const topOffset = container.getBoundingClientRect().top + 80
-    let currentId: string | null = null
-    for (const h of headings) {
-      if (h.getBoundingClientRect().top <= topOffset) {
-        currentId = h.id
+    if (headings.length > 0) {
+      const isAtBottom =
+        container.scrollTop + container.clientHeight >= container.scrollHeight - 16
+      if (isAtBottom) {
+        ws.activeHeadingId = headings[headings.length - 1].id
       } else {
-        break
+        const topOffset = container.getBoundingClientRect().top + 150
+        let currentId: string | null = headings[0].id
+        for (const h of headings) {
+          if (h.getBoundingClientRect().top <= topOffset) {
+            currentId = h.id
+          } else {
+            break
+          }
+        }
+        ws.activeHeadingId = currentId
       }
     }
-    ws.activeHeadingId = currentId
   }
 
   if (activeTab.value) {
@@ -294,6 +304,7 @@ function onScroll() {
 }
 
 function scrollToHeading(id: string) {
+  ws.activeHeadingId = id
   const el = articleEl.value?.querySelector(`#${CSS.escape(id)}`)
   el?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
@@ -327,6 +338,17 @@ watch(
       b.dataset.rendered = 'false'
     })
     setupMermaidObserver()
+  },
+)
+
+watch(
+  () => ui.findFocusTick,
+  async () => {
+    if (ui.findOpen) {
+      await nextTick()
+      findInputRef.value?.focus()
+      findInputRef.value?.select()
+    }
   },
 )
 

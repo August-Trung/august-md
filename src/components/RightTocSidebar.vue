@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 
 const ws = useWorkspaceStore()
+const tocScrollRef = ref<HTMLElement | null>(null)
 
 const emit = defineEmits<{
   jumpToHeading: [id: string]
@@ -10,6 +11,15 @@ const emit = defineEmits<{
 
 const toc = computed(() => ws.activeTab?.parsed?.toc ?? [])
 const stats = computed(() => ws.activeTab?.parsed?.stats ?? null)
+
+watch(
+  () => ws.activeHeadingId,
+  async () => {
+    await nextTick()
+    const activeEl = tocScrollRef.value?.querySelector('.amd-toc-item.active')
+    activeEl?.scrollIntoView({ block: 'nearest' })
+  },
+)
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
@@ -24,7 +34,7 @@ function formatBytes(bytes: number): string {
       Table of Contents
     </div>
 
-    <div class="amd-toc-scroll flex-grow-1 px-2 py-2">
+    <div ref="tocScrollRef" class="amd-toc-scroll flex-grow-1 px-2 py-2">
       <div
         v-if="toc.length === 0"
         class="pa-3 text-caption text-medium-emphasis"

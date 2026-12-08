@@ -14,7 +14,7 @@ export const useUiStore = defineStore('ui', () => {
     fontFamily: 'sans',
     fontSize: 16,
     lineHeight: 1.7,
-    contentWidth: 'medium',
+    contentWidth: 'wide',
     showFrontmatter: true,
     showLineNumbers: false,
     leftSidebarOpen: true,
@@ -23,6 +23,7 @@ export const useUiStore = defineStore('ui', () => {
 
   const findOpen = ref(false)
   const findQuery = ref('')
+  const findFocusTick = ref(0)
   const quickOpenVisible = ref(false)
   const mermaidModalSvg = ref<string | null>(null)
   const toastMessage = ref('')
@@ -97,10 +98,16 @@ export const useUiStore = defineStore('ui', () => {
     mermaidModalSvg.value = null
   }
 
+  function triggerFindFocus(): void {
+    findOpen.value = true
+    findFocusTick.value++
+  }
+
   return {
     settings,
     findOpen,
     findQuery,
+    findFocusTick,
     quickOpenVisible,
     mermaidModalSvg,
     toastMessage,
@@ -111,5 +118,6 @@ export const useUiStore = defineStore('ui', () => {
     showToast,
     openMermaidZoom,
     closeMermaidZoom,
+    triggerFindFocus,
   }
 })

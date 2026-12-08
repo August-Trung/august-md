@@ -15,6 +15,15 @@ import type {
   WorkspaceRecord,
 } from '@/types/markdown'
 
+export interface OpenWorkspaceFolder {
+  id: string
+  name: string
+  rootPath: string
+  expanded: boolean
+  loading: boolean
+  tree: TreeNode[]
+}
+
 function generateTabId(): string {
   return `tab_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
 }
@@ -23,9 +32,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const tabs = ref<OpenTabState[]>([])
   const activeTabId = ref<string | null>(null)
 
-  const currentWorkspacePath = ref<string | null>(null)
-  const workspaceTree = ref<TreeNode[]>([])
-  const workspaceLoading = ref(false)
+  const openWorkspaces = ref<OpenWorkspaceFolder[]>([])
   const treeFilter = ref('')
 
   const workspaces = ref<WorkspaceRecord[]>([])
@@ -54,7 +61,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         }
       }
     }
-    walk(workspaceTree.value)
+    for (const folder of openWorkspaces.value) {
+      walk(folder.tree)
+    }
     return paths
   })
 
@@ -179,20 +188,43 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
   }
 
-  async function openWorkspaceFolder(rootPath: string): Promise<void> {
-    workspaceLoading.value = true
-    try {
-      const tree = await tauriCommands.scanWorkspaceTree(rootPath)
-      currentWorkspacePath.value = rootPath
-      workspaceTree.value = tree
+  async function openWorkspaceFolder(rootPath: string, expanded = true): Promise<void> {
+    const existing = openWorkspaces.value.find(
+      (w) => w.rootPath.toLowerCase() === rootPath.toLowerCase(),
+    )
+    if (existing) {
+      existing.expanded = true
+      await refreshWorkspaceFolder(existing.id)
       leftMode.value = 'files'
+      return
+    }
 
-      const ws = await tauriCommands.upsertWorkspace(rootPath)
-      const idx = workspaces.value.findIndex((w) => w.rootPath === ws.rootPath)
+    const name = rootPath.split(/[\\/]/).pop() ?? rootPath
+    const entry = reactive<OpenWorkspaceFolder>({
+      id: `ws_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      name,
+      rootPath,
+      expanded,
+      loading: true,
+      tree: [],
+    })
+    openWorkspaces.value.push(entry)
+    leftMode.value = 'files'
+
+    try {
+      const [tree, wsRec] = await Promise.all([
+        tauriCommands.scanWorkspaceTree(rootPath),
+        tauriCommands.upsertWorkspace(rootPath),
+      ])
+      entry.id = wsRec.id
+      entry.name = wsRec.name
+      entry.tree = tree
+
+      const idx = workspaces.value.findIndex((w) => w.rootPath === wsRec.rootPath)
       if (idx > -1) {
         workspaces.value.splice(idx, 1)
       }
-      workspaces.value.unshift(ws)
+      workspaces.value.unshift(wsRec)
     } catch (err) {
       const uiStore = useUiStore()
       uiStore.showToast(
@@ -200,34 +232,44 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         'error',
       )
     } finally {
-      workspaceLoading.value = false
+      entry.loading = false
     }
   }
 
-  async function refreshWorkspaceTree(): Promise<void> {
-    if (!currentWorkspacePath.value) return
-    workspaceLoading.value = true
+  async function refreshWorkspaceFolder(id: string): Promise<void> {
+    const folder = openWorkspaces.value.find((w) => w.id === id)
+    if (!folder) return
+    folder.loading = true
     try {
-      workspaceTree.value = await tauriCommands.scanWorkspaceTree(
-        currentWorkspacePath.value,
-      )
+      folder.tree = await tauriCommands.scanWorkspaceTree(folder.rootPath)
     } finally {
-      workspaceLoading.value = false
+      folder.loading = false
+    }
+  }
+
+  async function removeWorkspaceFolder(id: string): Promise<void> {
+    openWorkspaces.value = openWorkspaces.value.filter((w) => w.id !== id)
+    workspaces.value = workspaces.value.filter((w) => w.id !== id)
+    try {
+      await tauriCommands.removeWorkspace(id)
+    } catch {
+      // Ignore
     }
   }
 
   async function runWorkspaceSearch(): Promise<void> {
-    if (!currentWorkspacePath.value || !searchQuery.value.trim()) {
+    if (openWorkspaces.value.length === 0 || !searchQuery.value.trim()) {
       searchResults.value = []
       return
     }
     searchLoading.value = true
     try {
-      searchResults.value = await tauriCommands.searchWorkspace(
-        currentWorkspacePath.value,
-        searchQuery.value,
-        60,
+      const batches = await Promise.all(
+        openWorkspaces.value.map((w) =>
+          tauriCommands.searchWorkspace(w.rootPath, searchQuery.value, 30).catch(() => []),
+        ),
       )
+      searchResults.value = batches.flat().slice(0, 60)
     } finally {
       searchLoading.value = false
     }
@@ -253,10 +295,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   async function pickAndOpenFolder(): Promise<void> {
     const selected = await openDialog({
       directory: true,
-      multiple: false,
+      multiple: true,
     })
-    if (typeof selected === 'string') {
-      await openWorkspaceFolder(selected)
+    if (!selected) return
+    const paths = Array.isArray(selected) ? selected : [selected]
+    for (const p of paths) {
+      await openWorkspaceFolder(p)
     }
   }
 
@@ -304,8 +348,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       recentFiles.value = data.recentFiles
 
       if (data.workspaces.length > 0) {
-        const latestWs = data.workspaces[0]
-        openWorkspaceFolder(latestWs.rootPath).catch(() => {})
+        await Promise.all(
+          data.workspaces.map((wsRec, idx) =>
+            openWorkspaceFolder(wsRec.rootPath, idx === 0).catch(() => {}),
+          ),
+        )
       }
 
       if (data.openTabs.length > 0) {
@@ -354,9 +401,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     tabs,
     activeTabId,
     activeTab,
-    currentWorkspacePath,
-    workspaceTree,
-    workspaceLoading,
+    openWorkspaces,
     treeFilter,
     workspaces,
     recentFiles,
@@ -373,7 +418,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     setActiveTab,
     saveScrollPosition,
     openWorkspaceFolder,
-    refreshWorkspaceTree,
+    refreshWorkspaceFolder,
+    removeWorkspaceFolder,
     runWorkspaceSearch,
     pickAndOpenFile,
     pickAndOpenFolder,

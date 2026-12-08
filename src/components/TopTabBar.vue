@@ -305,16 +305,17 @@ function handlePrintPdf() {
 }
 
 .amd-tab {
-  height: 32px;
-  max-width: 210px;
+  height: 30px;
+  max-width: 220px;
   min-width: 110px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: 7px;
+  border: 1px solid transparent;
   cursor: pointer;
   font-size: 12.5px;
   color: rgba(var(--v-theme-on-surface), 0.72);
   background: transparent;
-  transition: background 0.14s ease, color 0.14s ease;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
   flex-shrink: 0;
 }
 
@@ -327,7 +328,7 @@ function handlePrintPdf() {
   background: rgb(var(--v-theme-surface-variant));
   color: rgb(var(--v-theme-on-surface));
   font-weight: 600;
-  box-shadow: inset 0 -2px 0 rgb(var(--v-theme-primary));
+  border-color: rgba(var(--v-theme-primary), 0.45);
 }
 
 .amd-tab-title {
