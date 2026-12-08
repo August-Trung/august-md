@@ -20,8 +20,15 @@ const findMatches = ref<HTMLElement[]>([])
 const findIndex = ref(0)
 
 // Inline Review Annotation state
-const selectionPopup = ref<{ x: number; y: number; text: string; heading: string } | null>(null)
-const commentDialogOpen = ref(false)
+const selectionPopup = ref<{
+  x: number
+  y: number
+  belowY: number
+  text: string
+  heading: string
+} | null>(null)
+const composerExpanded = ref(false)
+const inlineCommentInputRef = ref<HTMLTextAreaElement | null>(null)
 const commentTag = ref<ReviewTag>('FIX')
 const commentText = ref('')
 const reviewSummaryNote = ref('')
@@ -266,22 +273,41 @@ function handleArticleMouseUp() {
 
   const rect = range.getBoundingClientRect()
   const wrapRect = viewerWrapperRef.value.getBoundingClientRect()
-  const x = Math.max(24, Math.min(wrapRect.width - 140, rect.left - wrapRect.left + rect.width / 2 - 52))
-  const y = Math.max(12, rect.top - wrapRect.top - 40)
+  const popupWidth = composerExpanded.value ? 340 : 148
+  const x = Math.max(
+    16,
+    Math.min(wrapRect.width - popupWidth - 16, rect.left - wrapRect.left + rect.width / 2 - popupWidth / 2),
+  )
+  const y = Math.max(12, rect.top - wrapRect.top - 44)
+  const belowY = Math.min(wrapRect.height - 200, rect.bottom - wrapRect.top + 8)
 
+  composerExpanded.value = false
   selectionPopup.value = {
     x,
     y,
+    belowY,
     text: text.slice(0, 400),
     heading: findNearestHeading(range.startContainer),
   }
 }
 
-function openCommentForm() {
-  if (!selectionPopup.value) return
+async function openInlineComposer() {
+  if (!selectionPopup.value || !viewerWrapperRef.value) return
+  const wrapWidth = viewerWrapperRef.value.getBoundingClientRect().width
+  selectionPopup.value.x = Math.max(
+    16,
+    Math.min(wrapWidth - 356, selectionPopup.value.x - 95),
+  )
   commentTag.value = 'FIX'
   commentText.value = ''
-  commentDialogOpen.value = true
+  composerExpanded.value = true
+  await nextTick()
+  inlineCommentInputRef.value?.focus()
+}
+
+function closeInlineComposer() {
+  composerExpanded.value = false
+  selectionPopup.value = null
 }
 
 async function submitReviewComment() {
@@ -295,7 +321,7 @@ async function submitReviewComment() {
   if (!ui.settings.rightSidebarOpen) {
     ui.updateSetting('rightSidebarOpen', true)
   }
-  commentDialogOpen.value = false
+  composerExpanded.value = false
   selectionPopup.value = null
   window.getSelection()?.removeAllRanges()
   ui.showToast('Đã thêm ghi chú Review', 'success')
@@ -583,22 +609,73 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- Floating Selection Review Popup -->
+    <!-- Floating Selection Review Pill / Inline Composer -->
     <div
-      v-if="selectionPopup && !commentDialogOpen"
+      v-if="selectionPopup"
       class="amd-selection-popup"
-      :style="{ left: `${selectionPopup.x}px`, top: `${selectionPopup.y}px` }"
-      @mousedown.prevent
+      :style="{
+        left: `${selectionPopup.x}px`,
+        top: `${composerExpanded ? selectionPopup.belowY : selectionPopup.y}px`,
+      }"
+      @mousedown.stop
     >
       <v-btn
-        size="x-small"
+        v-if="!composerExpanded"
+        size="small"
         color="primary"
         variant="flat"
+        class="amd-review-pill-btn"
         prepend-icon="mdi-comment-plus-outline"
-        @click="openCommentForm"
+        @mousedown.prevent
+        @click="openInlineComposer"
       >
         Review Note
       </v-btn>
+
+      <v-card v-else width="340" class="pa-3 amd-inline-composer" elevation="12">
+        <div class="d-flex align-center justify-space-between mb-2">
+          <div class="d-flex ga-1">
+            <v-chip
+              v-for="t in reviewTags"
+              :key="t.value"
+              size="x-small"
+              :color="commentTag === t.value ? t.color : undefined"
+              :variant="commentTag === t.value ? 'flat' : 'outlined'"
+              @click="commentTag = t.value"
+            >
+              {{ t.label }}
+            </v-chip>
+          </div>
+          <v-btn icon size="x-small" @click="closeInlineComposer">
+            <v-icon size="14">mdi-close</v-icon>
+          </v-btn>
+        </div>
+
+        <textarea
+          ref="inlineCommentInputRef"
+          v-model="commentText"
+          rows="3"
+          class="amd-inline-textarea mb-2"
+          placeholder="Nhập ghi chú sửa cho Agent... (Ctrl+Enter để lưu)"
+          @keydown.ctrl.enter.prevent="submitReviewComment"
+          @keydown.escape.prevent="closeInlineComposer"
+        />
+
+        <div class="d-flex justify-end ga-2">
+          <v-btn size="x-small" variant="text" @click="closeInlineComposer">
+            Hủy
+          </v-btn>
+          <v-btn
+            size="small"
+            color="primary"
+            variant="flat"
+            :disabled="!commentText.trim()"
+            @click="submitReviewComment"
+          >
+            Lưu ghi chú
+          </v-btn>
+        </div>
+      </v-card>
     </div>
 
     <!-- In-file Find Bar -->
@@ -743,57 +820,6 @@ onBeforeUnmount(() => {
         />
       </div>
     </div>
-
-    <!-- Add Review Comment Dialog -->
-    <v-dialog v-model="commentDialogOpen" max-width="480">
-      <v-card class="pa-4">
-        <div class="text-subtitle-2 font-weight-bold mb-2">Add Review Note for Agent</div>
-        <div
-          v-if="selectionPopup?.heading"
-          class="text-caption text-medium-emphasis mb-1"
-        >
-          Section: {{ selectionPopup.heading }}
-        </div>
-        <div class="amd-quote-preview pa-2 rounded mb-3 text-caption">
-          "{{ selectionPopup?.text }}"
-        </div>
-
-        <div class="d-flex ga-1 mb-3">
-          <v-chip
-            v-for="t in reviewTags"
-            :key="t.value"
-            size="small"
-            :color="commentTag === t.value ? t.color : undefined"
-            :variant="commentTag === t.value ? 'flat' : 'outlined'"
-            @click="commentTag = t.value"
-          >
-            {{ t.label }}
-          </v-chip>
-        </div>
-
-        <v-textarea
-          v-model="commentText"
-          label="What should the agent change?"
-          rows="3"
-          variant="outlined"
-          density="compact"
-          autofocus
-          @keydown.ctrl.enter="submitReviewComment"
-        />
-
-        <div class="d-flex justify-end ga-2">
-          <v-btn variant="text" @click="commentDialogOpen = false">Cancel</v-btn>
-          <v-btn
-            color="primary"
-            variant="flat"
-            :disabled="!commentText.trim()"
-            @click="submitReviewComment"
-          >
-            Save Note
-          </v-btn>
-        </div>
-      </v-card>
-    </v-dialog>
   </div>
 </template>
 
@@ -875,7 +901,38 @@ onBeforeUnmount(() => {
 .amd-selection-popup {
   position: absolute;
   z-index: 30;
-  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.25));
+  filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.28));
+}
+
+.amd-review-pill-btn {
+  height: 34px !important;
+  padding: 0 14px !important;
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.01em !important;
+  border-radius: 8px !important;
+}
+
+.amd-inline-composer {
+  border: 1px solid rgba(var(--v-theme-primary), 0.4);
+  border-radius: 10px !important;
+}
+
+.amd-inline-textarea {
+  width: 100%;
+  resize: vertical;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(var(--v-border-color), 0.3);
+  background: rgb(var(--v-theme-background));
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 13px;
+  line-height: 1.45;
+  outline: none;
+}
+
+.amd-inline-textarea:focus {
+  border-color: rgb(var(--v-theme-primary));
 }
 
 .amd-quote-preview {

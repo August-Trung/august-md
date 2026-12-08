@@ -1,7 +1,7 @@
 {
   "name": "august-md",
   "private": true,
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "August Md — Fast, offline-first Markdown desktop reader and workspace viewer",
   "type": "module",
   "scripts": {
