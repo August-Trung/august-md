@@ -1020,7 +1020,13 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Loading / Error -->
-    <v-progress-linear v-if="activeTab?.loading" indeterminate color="primary" />
+    <v-progress-linear
+      v-if="activeTab?.loading"
+      indeterminate
+      color="primary"
+      height="2"
+      class="amd-loading-overlay"
+    />
 
     <div
       v-if="activeTab?.error"
@@ -1467,5 +1473,13 @@ onBeforeUnmount(() => {
   background: rgba(255, 165, 2, 0.14);
   border-bottom: 1px solid rgba(255, 165, 2, 0.35);
   flex-shrink: 0;
+}
+
+.amd-loading-overlay {
+  position: absolute !important;
+  top: 2px;
+  left: 0;
+  right: 0;
+  z-index: 25;
 }
 </style>

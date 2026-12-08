@@ -77,6 +77,7 @@ async function confirmCloseTabs() {
         :class="{ active: tab.id === ws.activeTabId }"
         :title="tab.filePath"
         @click="ws.setActiveTab(tab.id)"
+        @mousedown.middle.prevent
         @auxclick.middle.prevent="ws.closeTab(tab.id)"
         @contextmenu.prevent.stop="openTabContextMenu($event, tab)"
       >
@@ -253,6 +254,7 @@ async function confirmCloseTabs() {
 }
 
 .amd-tabs-scroll {
+  min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;

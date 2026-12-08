@@ -259,7 +259,7 @@ watch(
           <div class="d-flex align-center justify-space-between">
             <div>
               <div class="text-body-2 font-weight-medium">{{ ui.t.versionLabel }}</div>
-              <div class="text-caption text-medium-emphasis">August Md v1.4.2</div>
+              <div class="text-caption text-medium-emphasis">August Md v1.4.3</div>
             </div>
             <v-btn
               color="primary"

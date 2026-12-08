@@ -1,6 +1,6 @@
 [package]
 name = "august-md"
-version = "1.4.2"
+version = "1.4.3"
 description = "August Md — Fast, offline-first Markdown desktop reader and workspace viewer"
 authors = ["August"]
 edition = "2021"

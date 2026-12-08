@@ -442,7 +442,9 @@ function formatRelativeTime(iso: string): string {
 <style scoped>
 .amd-left-sidebar {
   width: 304px;
-  min-width: 270px;
+  min-width: 304px;
+  max-width: 304px;
+  flex-shrink: 0;
   border-right: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   background: rgb(var(--v-theme-surface));
   height: 100%;

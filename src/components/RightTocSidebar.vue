@@ -221,7 +221,9 @@ async function confirmClearAll() {
 <style scoped>
 .amd-right-sidebar {
   width: 265px;
-  min-width: 230px;
+  min-width: 265px;
+  max-width: 265px;
+  flex-shrink: 0;
   border-left: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   background: rgb(var(--v-theme-surface));
   height: 100%;

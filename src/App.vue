@@ -169,7 +169,7 @@ onBeforeUnmount(() => {
     <div class="amd-workspace-shell d-flex flex-grow-1 overflow-hidden">
       <LeftSidebar v-if="ui.settings.leftSidebarOpen" class="amd-no-print" />
 
-      <main class="d-flex flex-grow-1 overflow-hidden">
+      <main class="d-flex flex-grow-1 overflow-hidden amd-main-area">
         <template v-if="ws.activeTab">
           <div class="amd-pane d-flex flex-column flex-grow-1 overflow-hidden">
             <MarkdownViewer ref="viewerRef" />
@@ -250,6 +250,10 @@ onBeforeUnmount(() => {
 
 .amd-workspace-shell {
   min-height: 0;
+}
+
+.amd-main-area {
+  min-width: 0;
 }
 
 .amd-pane {
