@@ -1,0 +1,142 @@
+use std::sync::Mutex;
+
+use tauri::State;
+
+use crate::db::app_repo;
+use crate::error::{AppError, AppResult};
+use crate::models::workspace::{
+    AppBootstrap, OpenTabInput, RecentFileRecord, WorkspaceRecord,
+};
+use crate::state::AppState;
+
+pub struct InitialCliFiles(pub Mutex<Vec<String>>);
+
+#[tauri::command]
+pub fn get_app_bootstrap(
+    state: State<'_, AppState>,
+    cli_files: State<'_, InitialCliFiles>,
+) -> AppResult<AppBootstrap> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+
+    let settings = app_repo::get_all_settings(&conn)?;
+    let workspaces = app_repo::list_workspaces(&conn)?;
+    let recent_files = app_repo::list_recent_files(&conn)?;
+    let open_tabs = app_repo::list_open_tabs(&conn)?;
+
+    let initial_files = cli_files
+        .0
+        .lock()
+        .map(|mut guard| std::mem::take(&mut *guard))
+        .unwrap_or_default();
+
+    Ok(AppBootstrap {
+        settings,
+        workspaces,
+        recent_files,
+        open_tabs,
+        initial_files,
+    })
+}
+
+#[tauri::command]
+pub fn save_setting(state: State<'_, AppState>, key: String, value: String) -> AppResult<()> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    app_repo::save_setting(&conn, &key, &value)
+}
+
+#[tauri::command]
+pub fn upsert_workspace(
+    state: State<'_, AppState>,
+    root_path: String,
+) -> AppResult<WorkspaceRecord> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    app_repo::upsert_workspace(&conn, &root_path)
+}
+
+#[tauri::command]
+pub fn toggle_workspace_pin(
+    state: State<'_, AppState>,
+    id: String,
+    is_pinned: bool,
+) -> AppResult<()> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    app_repo::toggle_workspace_pin(&conn, &id, is_pinned)
+}
+
+#[tauri::command]
+pub fn remove_workspace(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    app_repo::remove_workspace(&conn, &id)
+}
+
+#[tauri::command]
+pub fn record_recent_file(
+    state: State<'_, AppState>,
+    file_path: String,
+    title: String,
+) -> AppResult<RecentFileRecord> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    app_repo::record_recent_file(&conn, &file_path, &title)
+}
+
+#[tauri::command]
+pub fn toggle_recent_pin(
+    state: State<'_, AppState>,
+    id: String,
+    is_pinned: bool,
+) -> AppResult<()> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    app_repo::toggle_recent_pin(&conn, &id, is_pinned)
+}
+
+#[tauri::command]
+pub fn remove_recent_file(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    app_repo::remove_recent_file(&conn, &id)
+}
+
+#[tauri::command]
+pub fn sync_open_tabs(state: State<'_, AppState>, tabs: Vec<OpenTabInput>) -> AppResult<()> {
+    let mut conn = state
+        .db
+        .lock()
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    app_repo::sync_open_tabs(&mut conn, &tabs)
+}
+
+#[tauri::command]
+pub fn update_tab_scroll(
+    state: State<'_, AppState>,
+    file_path: String,
+    scroll_y: f64,
+) -> AppResult<()> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    app_repo::update_tab_scroll(&conn, &file_path, scroll_y)
+}

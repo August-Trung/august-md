@@ -1,0 +1,52 @@
+use std::path::Path;
+use tauri::State;
+
+use crate::error::AppResult;
+use crate::models::fs::{MarkdownFilePayload, SearchFileResult, TreeNode};
+use crate::services::fs_service;
+use crate::state::AppState;
+
+#[tauri::command]
+pub fn read_markdown_file(path: String) -> AppResult<MarkdownFilePayload> {
+    fs_service::read_markdown_file(&path)
+}
+
+#[tauri::command]
+pub fn scan_workspace_tree(root_path: String) -> AppResult<Vec<TreeNode>> {
+    fs_service::scan_workspace_tree(&root_path)
+}
+
+#[tauri::command]
+pub fn search_workspace(
+    root_path: String,
+    query: String,
+    max_results: Option<usize>,
+) -> AppResult<Vec<SearchFileResult>> {
+    fs_service::search_workspace(&root_path, &query, max_results.unwrap_or(50))
+}
+
+#[tauri::command]
+pub fn export_html_file(path: String, html_content: String) -> AppResult<()> {
+    fs_service::export_html_file(&path, &html_content)
+}
+
+#[tauri::command]
+pub fn watch_paths(state: State<'_, AppState>, paths: Vec<String>) -> AppResult<()> {
+    let mut watcher = state
+        .watcher
+        .lock()
+        .map_err(|e| crate::error::AppError::Internal(e.to_string()))?;
+    watcher.set_watched_files(paths)
+}
+
+#[tauri::command]
+pub fn check_path_type(path: String) -> String {
+    let p = Path::new(&path);
+    if p.is_dir() {
+        "dir".to_string()
+    } else if p.is_file() && fs_service::is_markdown_file(p) {
+        "markdown".to_string()
+    } else {
+        "other".to_string()
+    }
+}

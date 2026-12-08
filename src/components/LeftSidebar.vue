@@ -1,0 +1,292 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { useWorkspaceStore } from '@/stores/workspaceStore'
+import TreeItemRow from '@/components/TreeItemRow.vue'
+
+const ws = useWorkspaceStore()
+
+const workspaceName = computed(() => {
+  if (!ws.currentWorkspacePath) return 'No Folder Open'
+  return ws.currentWorkspacePath.split(/[\\/]/).pop() ?? ws.currentWorkspacePath
+})
+</script>
+
+<template>
+  <aside class="amd-left-sidebar d-flex flex-column">
+    <div class="amd-mode-bar d-flex align-center px-2 py-1 ga-1">
+      <v-btn
+        size="small"
+        class="flex-grow-1"
+        :variant="ws.leftMode === 'files' ? 'tonal' : 'text'"
+        :color="ws.leftMode === 'files' ? 'primary' : undefined"
+        @click="ws.leftMode = 'files'"
+      >
+        <v-icon start size="16">mdi-folder-outline</v-icon>
+        Files
+      </v-btn>
+      <v-btn
+        size="small"
+        class="flex-grow-1"
+        :variant="ws.leftMode === 'search' ? 'tonal' : 'text'"
+        :color="ws.leftMode === 'search' ? 'primary' : undefined"
+        @click="ws.leftMode = 'search'"
+      >
+        <v-icon start size="16">mdi-magnify</v-icon>
+        Search
+      </v-btn>
+      <v-btn
+        size="small"
+        class="flex-grow-1"
+        :variant="ws.leftMode === 'recent' ? 'tonal' : 'text'"
+        :color="ws.leftMode === 'recent' ? 'primary' : undefined"
+        @click="ws.leftMode = 'recent'"
+      >
+        <v-icon start size="16">mdi-history</v-icon>
+        Recent
+      </v-btn>
+    </div>
+
+    <!-- FILES MODE -->
+    <template v-if="ws.leftMode === 'files'">
+      <div class="d-flex align-center justify-space-between px-3 py-2">
+        <span
+          class="text-caption font-weight-bold text-uppercase text-truncate"
+          :title="ws.currentWorkspacePath ?? ''"
+        >
+          {{ workspaceName }}
+        </span>
+        <div class="d-flex align-center">
+          <v-btn
+            v-if="ws.currentWorkspacePath"
+            icon
+            size="x-small"
+            title="Refresh folder"
+            @click="ws.refreshWorkspaceTree"
+          >
+            <v-icon size="15">mdi-refresh</v-icon>
+          </v-btn>
+          <v-btn
+            icon
+            size="x-small"
+            title="Open Folder"
+            @click="ws.pickAndOpenFolder"
+          >
+            <v-icon size="15">mdi-folder-open-outline</v-icon>
+          </v-btn>
+        </div>
+      </div>
+
+      <div v-if="ws.currentWorkspacePath" class="px-2 pb-2">
+        <v-text-field
+          v-model="ws.treeFilter"
+          placeholder="Filter files..."
+          density="compact"
+          variant="outlined"
+          hide-details
+          clearable
+          prepend-inner-icon="mdi-filter-variant"
+        />
+      </div>
+
+      <div class="amd-sidebar-scroll flex-grow-1">
+        <v-progress-linear v-if="ws.workspaceLoading" indeterminate color="primary" />
+
+        <div
+          v-if="!ws.currentWorkspacePath"
+          class="pa-4 text-center text-body-2 text-medium-emphasis"
+        >
+          <p class="mb-3">Open a folder to browse Markdown files.</p>
+          <v-btn
+            color="primary"
+            variant="tonal"
+            size="small"
+            prepend-icon="mdi-folder-open"
+            @click="ws.pickAndOpenFolder"
+          >
+            Open Folder
+          </v-btn>
+        </div>
+
+        <div
+          v-else-if="ws.workspaceTree.length === 0 && !ws.workspaceLoading"
+          class="pa-4 text-center text-caption text-medium-emphasis"
+        >
+          No Markdown (.md) files found in this folder.
+        </div>
+
+        <TreeItemRow
+          v-for="node in ws.workspaceTree"
+          :key="node.path"
+          :node="node"
+          :depth="0"
+          :active-file-path="ws.activeTab?.filePath ?? null"
+          :filter-text="ws.treeFilter"
+          @open-file="ws.openFile($event)"
+        />
+      </div>
+    </template>
+
+    <!-- SEARCH MODE -->
+    <template v-else-if="ws.leftMode === 'search'">
+      <div class="pa-2">
+        <v-text-field
+          v-model="ws.searchQuery"
+          placeholder="Search in workspace (Enter)"
+          density="compact"
+          variant="outlined"
+          hide-details
+          clearable
+          prepend-inner-icon="mdi-magnify"
+          @keydown.enter="ws.runWorkspaceSearch"
+        />
+      </div>
+
+      <div class="amd-sidebar-scroll flex-grow-1 px-2">
+        <v-progress-linear v-if="ws.searchLoading" indeterminate color="primary" />
+
+        <div
+          v-if="!ws.currentWorkspacePath"
+          class="pa-4 text-center text-caption text-medium-emphasis"
+        >
+          Open a workspace folder first to search across files.
+        </div>
+
+        <div
+          v-else-if="ws.searchResults.length === 0 && !ws.searchLoading && ws.searchQuery"
+          class="pa-4 text-center text-caption text-medium-emphasis"
+        >
+          No matches found.
+        </div>
+
+        <div
+          v-for="fileRes in ws.searchResults"
+          :key="fileRes.filePath"
+          class="amd-search-group mb-3"
+        >
+          <div
+            class="amd-search-file text-caption font-weight-bold text-truncate px-2 py-1"
+            :title="fileRes.filePath"
+            @click="ws.openFile(fileRes.filePath)"
+          >
+            {{ fileRes.relativePath }}
+            <span class="opacity-60 ml-1">({{ fileRes.matches.length }})</span>
+          </div>
+          <div
+            v-for="m in fileRes.matches"
+            :key="`${fileRes.filePath}:${m.lineNumber}`"
+            class="amd-search-line text-caption px-2 py-1"
+            @click="ws.openFile(fileRes.filePath)"
+          >
+            <span class="amd-line-num mr-2">{{ m.lineNumber }}</span>
+            <span class="text-truncate">{{ m.lineText }}</span>
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <!-- RECENT MODE -->
+    <template v-else>
+      <div class="amd-sidebar-scroll flex-grow-1 pa-2">
+        <div
+          v-if="ws.recentFiles.length === 0"
+          class="pa-4 text-center text-caption text-medium-emphasis"
+        >
+          No recent files yet.
+        </div>
+
+        <div
+          v-for="rec in ws.recentFiles"
+          :key="rec.id"
+          class="amd-recent-item d-flex align-center px-2 py-1 rounded"
+          :title="rec.filePath"
+          @click="ws.openFile(rec.filePath, rec.lastScrollY)"
+        >
+          <v-icon
+            size="15"
+            class="mr-2 flex-shrink-0"
+            :color="rec.isPinned ? 'primary' : undefined"
+          >
+            {{ rec.isPinned ? 'mdi-pin' : 'mdi-file-document-outline' }}
+          </v-icon>
+          <div class="flex-grow-1 overflow-hidden">
+            <div class="text-body-2 text-truncate">{{ rec.title }}</div>
+            <div class="text-caption text-medium-emphasis text-truncate">
+              {{ rec.filePath }}
+            </div>
+          </div>
+          <v-btn
+            icon
+            size="x-small"
+            :title="rec.isPinned ? 'Unpin' : 'Pin'"
+            @click.stop="ws.toggleRecentPin(rec)"
+          >
+            <v-icon size="14">{{ rec.isPinned ? 'mdi-pin-off' : 'mdi-pin-outline' }}</v-icon>
+          </v-btn>
+          <v-btn
+            icon
+            size="x-small"
+            title="Remove from history"
+            @click.stop="ws.removeRecent(rec.id)"
+          >
+            <v-icon size="14">mdi-close</v-icon>
+          </v-btn>
+        </div>
+      </div>
+    </template>
+  </aside>
+</template>
+
+<style scoped>
+.amd-left-sidebar {
+  width: 270px;
+  min-width: 240px;
+  border-right: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  background: rgb(var(--v-theme-surface));
+  height: 100%;
+  overflow: hidden;
+}
+
+.amd-mode-bar {
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.amd-sidebar-scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.amd-search-file {
+  cursor: pointer;
+  color: rgb(var(--v-theme-primary));
+  border-radius: 4px;
+}
+
+.amd-search-file:hover {
+  background: rgba(var(--v-theme-on-surface), 0.06);
+}
+
+.amd-search-line {
+  display: flex;
+  cursor: pointer;
+  border-radius: 4px;
+  color: rgba(var(--v-theme-on-surface), 0.78);
+}
+
+.amd-search-line:hover {
+  background: rgba(var(--v-theme-on-surface), 0.06);
+}
+
+.amd-line-num {
+  color: rgb(var(--v-theme-secondary));
+  font-family: monospace;
+  min-width: 28px;
+}
+
+.amd-recent-item {
+  cursor: pointer;
+}
+
+.amd-recent-item:hover {
+  background: rgba(var(--v-theme-on-surface), 0.06);
+}
+</style>

@@ -1,0 +1,107 @@
+pub mod commands;
+pub mod db;
+pub mod error;
+pub mod models;
+pub mod services;
+pub mod state;
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use serde::Serialize;
+use tauri::{Emitter, Manager};
+
+use commands::db_cmds::InitialCliFiles;
+use services::fs_service::is_markdown_file;
+use services::watcher_service::WatcherManager;
+use state::AppState;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OpenFileRequestEvent {
+    path: String,
+}
+
+fn collect_markdown_args(args: &[String]) -> Vec<String> {
+    args.iter()
+        .skip(1)
+        .filter(|arg| !arg.starts_with('-'))
+        .filter_map(|arg| {
+            let p = Path::new(arg);
+            if p.exists() && p.is_file() && is_markdown_file(p) {
+                Some(
+                    p.canonicalize()
+                        .unwrap_or_else(|_| p.to_path_buf())
+                        .to_string_lossy()
+                        .trim_start_matches(r"\\?\")
+                        .to_string(),
+                )
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let initial_args: Vec<String> = std::env::args().collect();
+    let initial_files = collect_markdown_args(&initial_args);
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
+            for file_path in collect_markdown_args(&args) {
+                let _ = app.emit("open-file-request", OpenFileRequestEvent { path: file_path });
+            }
+        }))
+        .manage(InitialCliFiles(Mutex::new(initial_files)))
+        .setup(|app| {
+            let data_dir = app
+                .path()
+                .app_data_dir()
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+
+            let conn = db::connection::open_connection(&data_dir)
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+            db::migrations::run_migrations(&conn)
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+
+            let watcher = WatcherManager::new(app.handle().clone())
+                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+
+            app.manage(AppState {
+                db: Mutex::new(conn),
+                data_dir,
+                watcher: Mutex::new(watcher),
+            });
+
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::fs_cmds::read_markdown_file,
+            commands::fs_cmds::scan_workspace_tree,
+            commands::fs_cmds::search_workspace,
+            commands::fs_cmds::export_html_file,
+            commands::fs_cmds::watch_paths,
+            commands::fs_cmds::check_path_type,
+            commands::db_cmds::get_app_bootstrap,
+            commands::db_cmds::save_setting,
+            commands::db_cmds::upsert_workspace,
+            commands::db_cmds::toggle_workspace_pin,
+            commands::db_cmds::remove_workspace,
+            commands::db_cmds::record_recent_file,
+            commands::db_cmds::toggle_recent_pin,
+            commands::db_cmds::remove_recent_file,
+            commands::db_cmds::sync_open_tabs,
+            commands::db_cmds::update_tab_scroll,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running August Md");
+}
