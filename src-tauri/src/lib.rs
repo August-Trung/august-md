@@ -91,6 +91,7 @@ pub fn run() {
             commands::fs_cmds::export_html_file,
             commands::fs_cmds::watch_paths,
             commands::fs_cmds::check_path_type,
+            commands::fs_cmds::scan_agent_artifacts,
             commands::db_cmds::get_app_bootstrap,
             commands::db_cmds::save_setting,
             commands::db_cmds::upsert_workspace,
@@ -101,6 +102,10 @@ pub fn run() {
             commands::db_cmds::remove_recent_file,
             commands::db_cmds::sync_open_tabs,
             commands::db_cmds::update_tab_scroll,
+            commands::db_cmds::list_review_comments,
+            commands::db_cmds::add_review_comment,
+            commands::db_cmds::delete_review_comment,
+            commands::db_cmds::clear_review_comments,
         ])
         .run(tauri::generate_context!())
         .expect("error while running August Md");

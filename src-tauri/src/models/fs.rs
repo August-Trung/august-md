@@ -36,3 +36,14 @@ pub struct SearchFileResult {
     pub relative_path: String,
     pub matches: Vec<SearchMatchLine>,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentArtifactItem {
+    pub path: String,
+    pub file_name: String,
+    pub source: String,
+    pub modified_at: String,
+    pub modified_ms: u64,
+    pub size_bytes: u64,
+}

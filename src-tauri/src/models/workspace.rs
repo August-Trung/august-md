@@ -45,6 +45,18 @@ pub struct OpenTabInput {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ReviewCommentRecord {
+    pub id: String,
+    pub file_path: String,
+    pub heading_text: String,
+    pub selected_text: String,
+    pub tag: String,
+    pub comment_text: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppBootstrap {
     pub settings: HashMap<String, String>,
     pub workspaces: Vec<WorkspaceRecord>,

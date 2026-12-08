@@ -1,9 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
 import type {
+  AgentArtifactItem,
   AppBootstrap,
   MarkdownFilePayload,
   OpenTabInput,
   RecentFileRecord,
+  ReviewCommentRecord,
   SearchFileResult,
   TreeNode,
   WorkspaceRecord,
@@ -76,5 +78,37 @@ export const tauriCommands = {
 
   updateTabScroll(filePath: string, scrollY: number): Promise<void> {
     return invoke('update_tab_scroll', { filePath, scrollY })
+  },
+
+  scanAgentArtifacts(extraRoots: string[]): Promise<AgentArtifactItem[]> {
+    return invoke('scan_agent_artifacts', { extraRoots })
+  },
+
+  listReviewComments(filePath: string): Promise<ReviewCommentRecord[]> {
+    return invoke('list_review_comments', { filePath })
+  },
+
+  addReviewComment(
+    filePath: string,
+    headingText: string,
+    selectedText: string,
+    tag: string,
+    commentText: string,
+  ): Promise<ReviewCommentRecord> {
+    return invoke('add_review_comment', {
+      filePath,
+      headingText,
+      selectedText,
+      tag,
+      commentText,
+    })
+  },
+
+  deleteReviewComment(id: string): Promise<void> {
+    return invoke('delete_review_comment', { id })
+  },
+
+  clearReviewComments(filePath: string): Promise<void> {
+    return invoke('clear_review_comments', { filePath })
   },
 }

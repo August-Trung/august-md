@@ -38,6 +38,16 @@ pub fn run_migrations(conn: &Connection) -> AppResult<()> {
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS review_comments (
+            id TEXT PRIMARY KEY,
+            file_path TEXT NOT NULL,
+            heading_text TEXT NOT NULL DEFAULT '',
+            selected_text TEXT NOT NULL,
+            tag TEXT NOT NULL DEFAULT 'FIX',
+            comment_text TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
         ",
     )?;
 

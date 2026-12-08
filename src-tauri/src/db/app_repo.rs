@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use crate::error::AppResult;
 use crate::models::workspace::{
-    OpenTabInput, OpenTabRecord, RecentFileRecord, WorkspaceRecord,
+    OpenTabInput, OpenTabRecord, RecentFileRecord, ReviewCommentRecord, WorkspaceRecord,
 };
 
 pub fn get_all_settings(conn: &Connection) -> AppResult<HashMap<String, String>> {
@@ -249,6 +249,75 @@ pub fn update_tab_scroll(conn: &Connection, file_path: &str, scroll_y: f64) -> A
     conn.execute(
         "UPDATE recent_files SET last_scroll_y = ?1 WHERE file_path = ?2",
         params![scroll_y, file_path],
+    )?;
+    Ok(())
+}
+
+pub fn list_review_comments(
+    conn: &Connection,
+    file_path: &str,
+) -> AppResult<Vec<ReviewCommentRecord>> {
+    let mut stmt = conn.prepare(
+        "SELECT id, file_path, heading_text, selected_text, tag, comment_text, created_at
+         FROM review_comments
+         WHERE lower(file_path) = lower(?1)
+         ORDER BY created_at ASC",
+    )?;
+    let rows = stmt.query_map(params![file_path], |row| {
+        Ok(ReviewCommentRecord {
+            id: row.get(0)?,
+            file_path: row.get(1)?,
+            heading_text: row.get(2)?,
+            selected_text: row.get(3)?,
+            tag: row.get(4)?,
+            comment_text: row.get(5)?,
+            created_at: row.get(6)?,
+        })
+    })?;
+
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r?);
+    }
+    Ok(out)
+}
+
+pub fn add_review_comment(
+    conn: &Connection,
+    file_path: &str,
+    heading_text: &str,
+    selected_text: &str,
+    tag: &str,
+    comment_text: &str,
+) -> AppResult<ReviewCommentRecord> {
+    let id = Uuid::new_v4().to_string();
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        "INSERT INTO review_comments (id, file_path, heading_text, selected_text, tag, comment_text, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![id, file_path, heading_text, selected_text, tag, comment_text, now],
+    )?;
+
+    Ok(ReviewCommentRecord {
+        id,
+        file_path: file_path.to_string(),
+        heading_text: heading_text.to_string(),
+        selected_text: selected_text.to_string(),
+        tag: tag.to_string(),
+        comment_text: comment_text.to_string(),
+        created_at: now,
+    })
+}
+
+pub fn delete_review_comment(conn: &Connection, id: &str) -> AppResult<()> {
+    conn.execute("DELETE FROM review_comments WHERE id = ?1", params![id])?;
+    Ok(())
+}
+
+pub fn clear_review_comments(conn: &Connection, file_path: &str) -> AppResult<()> {
+    conn.execute(
+        "DELETE FROM review_comments WHERE lower(file_path) = lower(?1)",
+        params![file_path],
     )?;
     Ok(())
 }

@@ -2,12 +2,13 @@ use std::fs;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 
+use std::time::UNIX_EPOCH;
 use chrono::{DateTime, Utc};
 use walkdir::WalkDir;
 
 use crate::error::{AppError, AppResult};
 use crate::models::fs::{
-    MarkdownFilePayload, SearchFileResult, SearchMatchLine, TreeNode,
+    AgentArtifactItem, MarkdownFilePayload, SearchFileResult, SearchMatchLine, TreeNode,
 };
 
 const MAX_FILE_BYTES: u64 = 50 * 1024 * 1024;
@@ -265,4 +266,96 @@ pub fn search_workspace(
 pub fn export_html_file(path_str: &str, html_content: &str) -> AppResult<()> {
     fs::write(path_str, html_content.as_bytes())?;
     Ok(())
+}
+
+pub fn scan_agent_artifacts(extra_roots: Vec<String>) -> AppResult<Vec<AgentArtifactItem>> {
+    let mut roots: Vec<(String, std::path::PathBuf)> = Vec::new();
+
+    if let Some(home) = std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(std::path::PathBuf::from)
+    {
+        roots.push(("Antigravity".to_string(), home.join(".gemini").join("antigravity").join("brain")));
+        roots.push(("Claude".to_string(), home.join(".claude")));
+        roots.push(("Codex".to_string(), home.join(".codex")));
+        roots.push(("Cursor".to_string(), home.join(".cursor")));
+    }
+
+    for extra in extra_roots {
+        let p = std::path::PathBuf::from(&extra);
+        let label = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("Workspace")
+            .to_string();
+        roots.push((label, p));
+    }
+
+    let mut items: Vec<AgentArtifactItem> = Vec::new();
+    let mut seen_paths = std::collections::HashSet::new();
+
+    for (source, root) in roots {
+        if !root.exists() || !root.is_dir() {
+            continue;
+        }
+        let walker = WalkDir::new(&root)
+            .max_depth(4)
+            .into_iter()
+            .filter_entry(|e| {
+                let name = e.file_name().to_string_lossy();
+                if e.file_type().is_dir() {
+                    return !matches!(
+                        name.as_ref(),
+                        ".system_generated" | ".git" | "node_modules" | "target" | "dist"
+                    );
+                }
+                true
+            });
+
+        for entry in walker.flatten() {
+            if !entry.file_type().is_file() || !is_markdown_file(entry.path()) {
+                continue;
+            }
+            let path_str = entry.path().to_string_lossy().to_string();
+            let key = path_str.to_lowercase();
+            if !seen_paths.insert(key) {
+                continue;
+            }
+
+            let Ok(meta) = entry.metadata() else {
+                continue;
+            };
+            let modified = meta.modified().ok();
+            let modified_ms = modified
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64)
+                .unwrap_or(0);
+            let modified_at = modified
+                .map(|t| {
+                    let dt: DateTime<Utc> = t.into();
+                    dt.to_rfc3339()
+                })
+                .unwrap_or_else(|| Utc::now().to_rfc3339());
+
+            let file_name = entry
+                .path()
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&path_str)
+                .to_string();
+
+            items.push(AgentArtifactItem {
+                path: path_str,
+                file_name,
+                source: source.clone(),
+                modified_at,
+                modified_ms,
+                size_bytes: meta.len(),
+            });
+        }
+    }
+
+    items.sort_by(|a, b| b.modified_ms.cmp(&a.modified_ms));
+    items.truncate(60);
+    Ok(items)
 }

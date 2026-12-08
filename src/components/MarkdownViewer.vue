@@ -1,13 +1,16 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import mermaid from 'mermaid'
+import { diffLines } from 'diff'
 import { useUiStore } from '@/stores/uiStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
+import type { ReviewTag } from '@/types/markdown'
 
 const ui = useUiStore()
 const ws = useWorkspaceStore()
 
 const scrollContainer = ref<HTMLElement | null>(null)
+const viewerWrapperRef = ref<HTMLElement | null>(null)
 const articleEl = ref<HTMLElement | null>(null)
 const findInputRef = ref<HTMLInputElement | null>(null)
 
@@ -15,6 +18,24 @@ const readingProgress = ref(0)
 const frontmatterExpanded = ref(false)
 const findMatches = ref<HTMLElement[]>([])
 const findIndex = ref(0)
+
+// Inline Review Annotation state
+const selectionPopup = ref<{ x: number; y: number; text: string; heading: string } | null>(null)
+const commentDialogOpen = ref(false)
+const commentTag = ref<ReviewTag>('FIX')
+const commentText = ref('')
+const reviewTags: { value: ReviewTag; label: string; color: string }[] = [
+  { value: 'FIX', label: 'FIX', color: 'error' },
+  { value: 'CUT', label: 'CUT', color: 'warning' },
+  { value: 'CLARIFY', label: 'CLARIFY', color: 'info' },
+  { value: 'NOTE', label: 'NOTE', color: 'secondary' },
+]
+
+const computedDiff = computed(() => {
+  const tab = activeTab.value
+  if (!tab?.diffMode || tab.previousContent === null) return []
+  return diffLines(tab.previousContent, tab.content)
+})
 
 let mermaidObserver: IntersectionObserver | null = null
 let scrollRaf = 0
@@ -210,6 +231,87 @@ function closeFind() {
   clearFindHighlights()
 }
 
+function findNearestHeading(node: Node | null): string {
+  if (!node || !articleEl.value) return ''
+  let el: HTMLElement | null =
+    node.nodeType === Node.ELEMENT_NODE ? (node as HTMLElement) : node.parentElement
+  while (el && el !== articleEl.value) {
+    let prev = el.previousElementSibling
+    while (prev) {
+      if (/^H[1-6]$/.test(prev.tagName)) {
+        return prev.textContent?.trim() ?? ''
+      }
+      prev = prev.previousElementSibling
+    }
+    el = el.parentElement
+  }
+  return ws.activeTab?.parsed?.toc.find((t) => t.id === ws.activeHeadingId)?.text ?? ''
+}
+
+function handleArticleMouseUp() {
+  const sel = window.getSelection()
+  const text = sel?.toString().trim() ?? ''
+  if (!sel || text.length < 3 || sel.rangeCount === 0 || !viewerWrapperRef.value) {
+    selectionPopup.value = null
+    return
+  }
+
+  const range = sel.getRangeAt(0)
+  if (!articleEl.value?.contains(range.commonAncestorContainer)) {
+    selectionPopup.value = null
+    return
+  }
+
+  const rect = range.getBoundingClientRect()
+  const wrapRect = viewerWrapperRef.value.getBoundingClientRect()
+  const x = Math.max(24, Math.min(wrapRect.width - 140, rect.left - wrapRect.left + rect.width / 2 - 52))
+  const y = Math.max(12, rect.top - wrapRect.top - 40)
+
+  selectionPopup.value = {
+    x,
+    y,
+    text: text.slice(0, 400),
+    heading: findNearestHeading(range.startContainer),
+  }
+}
+
+function openCommentForm() {
+  if (!selectionPopup.value) return
+  commentTag.value = 'FIX'
+  commentText.value = ''
+  commentDialogOpen.value = true
+}
+
+async function submitReviewComment() {
+  if (!selectionPopup.value || !commentText.value.trim()) return
+  await ws.addReviewComment(
+    selectionPopup.value.heading,
+    selectionPopup.value.text,
+    commentTag.value,
+    commentText.value.trim(),
+  )
+  if (!ui.settings.rightSidebarOpen) {
+    ui.updateSetting('rightSidebarOpen', true)
+  }
+  commentDialogOpen.value = false
+  selectionPopup.value = null
+  window.getSelection()?.removeAllRanges()
+  ui.showToast('Đã thêm ghi chú Review', 'success')
+}
+
+function toggleDiffMode() {
+  if (!activeTab.value) return
+  activeTab.value.diffMode = !activeTab.value.diffMode
+  activeTab.value.hasUnseenDiff = false
+}
+
+function dismissDiff() {
+  if (!activeTab.value) return
+  activeTab.value.previousContent = null
+  activeTab.value.hasUnseenDiff = false
+  activeTab.value.diffMode = false
+}
+
 function handleArticleClick(e: MouseEvent) {
   const target = e.target as HTMLElement | null
   if (!target) return
@@ -377,10 +479,52 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="amd-viewer-wrapper d-flex flex-column flex-grow-1 position-relative">
+  <div ref="viewerWrapperRef" class="amd-viewer-wrapper d-flex flex-column flex-grow-1 position-relative">
     <!-- Reading Progress Bar -->
     <div class="amd-progress-track">
       <div class="amd-progress-bar" :style="{ width: `${readingProgress}%` }" />
+    </div>
+
+    <!-- Diff Banner when file changed on disk -->
+    <div
+      v-if="activeTab && activeTab.previousContent !== null"
+      class="amd-diff-banner d-flex align-center justify-space-between px-4 py-1 text-caption"
+    >
+      <div class="d-flex align-center ga-2">
+        <v-icon size="15" color="primary">mdi-file-compare</v-icon>
+        <span>File was updated on disk</span>
+      </div>
+      <div class="d-flex align-center ga-2">
+        <v-btn
+          size="x-small"
+          :variant="activeTab.diffMode ? 'flat' : 'tonal'"
+          color="primary"
+          @click="toggleDiffMode"
+        >
+          {{ activeTab.diffMode ? 'Back to Reader' : 'View Diff' }}
+        </v-btn>
+        <v-btn size="x-small" variant="text" @click="dismissDiff">
+          Dismiss
+        </v-btn>
+      </div>
+    </div>
+
+    <!-- Floating Selection Review Popup -->
+    <div
+      v-if="selectionPopup && !commentDialogOpen"
+      class="amd-selection-popup"
+      :style="{ left: `${selectionPopup.x}px`, top: `${selectionPopup.y}px` }"
+      @mousedown.prevent
+    >
+      <v-btn
+        size="x-small"
+        color="primary"
+        variant="flat"
+        prepend-icon="mdi-comment-plus-outline"
+        @click="openCommentForm"
+      >
+        Review Note
+      </v-btn>
     </div>
 
     <!-- In-file Find Bar -->
@@ -423,6 +567,26 @@ onBeforeUnmount(() => {
       <v-btn color="primary" variant="tonal" @click="ws.closeTab(activeTab.id)">
         Close Tab
       </v-btn>
+    </div>
+
+    <!-- Diff View Mode -->
+    <div
+      v-else-if="activeTab?.diffMode && activeTab.previousContent !== null"
+      class="amd-scroll-canvas flex-grow-1 pa-6"
+    >
+      <div class="amd-diff-container mx-auto">
+        <div
+          v-for="(part, idx) in computedDiff"
+          :key="idx"
+          class="amd-diff-chunk"
+          :class="{
+            added: part.added,
+            removed: part.removed,
+          }"
+        >
+          <pre>{{ part.value }}</pre>
+        </div>
+      </div>
     </div>
 
     <!-- Main Scrollable Reading Canvas -->
@@ -468,10 +632,62 @@ onBeforeUnmount(() => {
           class="amd-markdown-body"
           :class="{ 'amd-show-lines': ui.settings.showLineNumbers }"
           @click="handleArticleClick"
+          @mouseup="handleArticleMouseUp"
           v-html="activeTab.parsed.html"
         />
       </div>
     </div>
+
+    <!-- Add Review Comment Dialog -->
+    <v-dialog v-model="commentDialogOpen" max-width="480">
+      <v-card class="pa-4">
+        <div class="text-subtitle-2 font-weight-bold mb-2">Add Review Note for Agent</div>
+        <div
+          v-if="selectionPopup?.heading"
+          class="text-caption text-medium-emphasis mb-1"
+        >
+          Section: {{ selectionPopup.heading }}
+        </div>
+        <div class="amd-quote-preview pa-2 rounded mb-3 text-caption">
+          "{{ selectionPopup?.text }}"
+        </div>
+
+        <div class="d-flex ga-1 mb-3">
+          <v-chip
+            v-for="t in reviewTags"
+            :key="t.value"
+            size="small"
+            :color="commentTag === t.value ? t.color : undefined"
+            :variant="commentTag === t.value ? 'flat' : 'outlined'"
+            @click="commentTag = t.value"
+          >
+            {{ t.label }}
+          </v-chip>
+        </div>
+
+        <v-textarea
+          v-model="commentText"
+          label="What should the agent change?"
+          rows="3"
+          variant="outlined"
+          density="compact"
+          autofocus
+          @keydown.ctrl.enter="submitReviewComment"
+        />
+
+        <div class="d-flex justify-end ga-2">
+          <v-btn variant="text" @click="commentDialogOpen = false">Cancel</v-btn>
+          <v-btn
+            color="primary"
+            variant="flat"
+            :disabled="!commentText.trim()"
+            @click="submitReviewComment"
+          >
+            Save Note
+          </v-btn>
+        </div>
+      </v-card>
+    </v-dialog>
   </div>
 </template>
 
@@ -542,5 +758,55 @@ onBeforeUnmount(() => {
 .amd-fm-val {
   color: rgba(var(--v-theme-on-surface), 0.85);
   word-break: break-word;
+}
+
+.amd-diff-banner {
+  background: rgba(var(--v-theme-primary), 0.1);
+  border-bottom: 1px solid rgba(var(--v-theme-primary), 0.25);
+  flex-shrink: 0;
+}
+
+.amd-selection-popup {
+  position: absolute;
+  z-index: 30;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.25));
+}
+
+.amd-quote-preview {
+  max-height: 90px;
+  overflow-y: auto;
+  background: rgb(var(--v-theme-surface-variant));
+  border-left: 3px solid rgb(var(--v-theme-primary));
+  font-style: italic;
+}
+
+.amd-diff-container {
+  max-width: 1120px;
+  border: 1px solid rgba(var(--v-border-color), 0.22);
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgb(var(--v-theme-surface));
+  font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.amd-diff-chunk pre {
+  margin: 0;
+  padding: 2px 14px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.amd-diff-chunk.added {
+  background: rgba(46, 213, 115, 0.14);
+  border-left: 3px solid #2ed573;
+}
+
+.amd-diff-chunk.removed {
+  background: rgba(255, 71, 87, 0.14);
+  border-left: 3px solid #ff4757;
+  text-decoration: line-through;
+  opacity: 0.82;
 }
 </style>

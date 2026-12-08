@@ -3,40 +3,69 @@ import { useWorkspaceStore } from '@/stores/workspaceStore'
 import TreeItemRow from '@/components/TreeItemRow.vue'
 
 const ws = useWorkspaceStore()
+
+function openAgentTab() {
+  ws.leftMode = 'agent'
+  ws.refreshAgentArtifacts()
+}
+
+function formatRelativeTime(iso: string): string {
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000))
+  if (diffSec < 60) return 'just now'
+  const mins = Math.floor(diffSec / 60)
+  if (mins < 60) return `${mins}m ago`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return `${hrs}h ago`
+  return `${Math.floor(hrs / 24)}d ago`
+}
 </script>
 
 <template>
   <aside class="amd-left-sidebar d-flex flex-column">
-    <div class="amd-mode-bar d-flex align-center px-1 py-1 ga-1">
+    <div class="amd-mode-bar d-flex align-center px-1 py-1">
       <v-btn
         size="x-small"
-        class="flex-grow-1 px-1"
+        class="amd-mode-btn flex-grow-1"
         :variant="ws.leftMode === 'files' ? 'tonal' : 'text'"
         :color="ws.leftMode === 'files' ? 'primary' : undefined"
+        title="Workspace Projects"
         @click="ws.leftMode = 'files'"
       >
-        <v-icon start size="14">mdi-folder-outline</v-icon>
-        Files
+        <v-icon size="15">mdi-folder-outline</v-icon>
+        <span class="ml-1">Files</span>
       </v-btn>
       <v-btn
         size="x-small"
-        class="flex-grow-1 px-1"
+        class="amd-mode-btn flex-grow-1"
+        :variant="ws.leftMode === 'agent' ? 'tonal' : 'text'"
+        :color="ws.leftMode === 'agent' ? 'primary' : undefined"
+        title="Agent Radar (Antigravity / Claude / Codex)"
+        @click="openAgentTab"
+      >
+        <v-icon size="15">mdi-robot-outline</v-icon>
+        <span class="ml-1">Agent</span>
+      </v-btn>
+      <v-btn
+        size="x-small"
+        class="amd-mode-btn flex-grow-1"
         :variant="ws.leftMode === 'search' ? 'tonal' : 'text'"
         :color="ws.leftMode === 'search' ? 'primary' : undefined"
+        title="Search in Folders"
         @click="ws.leftMode = 'search'"
       >
-        <v-icon start size="14">mdi-magnify</v-icon>
-        Search
+        <v-icon size="15">mdi-magnify</v-icon>
+        <span class="ml-1">Search</span>
       </v-btn>
       <v-btn
         size="x-small"
-        class="flex-grow-1 px-1"
+        class="amd-mode-btn flex-grow-1"
         :variant="ws.leftMode === 'recent' ? 'tonal' : 'text'"
         :color="ws.leftMode === 'recent' ? 'primary' : undefined"
+        title="Recent Files"
         @click="ws.leftMode = 'recent'"
       >
-        <v-icon start size="14">mdi-history</v-icon>
-        Recent
+        <v-icon size="15">mdi-history</v-icon>
+        <span class="ml-1">Recent</span>
       </v-btn>
     </div>
 
@@ -143,6 +172,54 @@ const ws = useWorkspaceStore()
               @open-file="ws.openFile($event)"
             />
           </template>
+        </div>
+      </div>
+    </template>
+
+    <!-- AGENT RADAR MODE -->
+    <template v-else-if="ws.leftMode === 'agent'">
+      <div class="d-flex align-center justify-space-between px-3 py-2">
+        <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
+          Agent Radar
+        </span>
+        <v-btn
+          icon
+          size="x-small"
+          title="Refresh Agent Artifacts"
+          @click="ws.refreshAgentArtifacts"
+        >
+          <v-icon size="15">mdi-refresh</v-icon>
+        </v-btn>
+      </div>
+
+      <div class="amd-sidebar-scroll flex-grow-1 px-2">
+        <v-progress-linear v-if="ws.agentLoading" indeterminate color="primary" />
+
+        <div
+          v-if="ws.agentArtifacts.length === 0 && !ws.agentLoading"
+          class="pa-4 text-center text-caption text-medium-emphasis"
+        >
+          No agent plans or artifacts found yet.
+        </div>
+
+        <div
+          v-for="item in ws.agentArtifacts"
+          :key="item.path"
+          class="amd-recent-item d-flex align-center px-2 py-1 rounded mb-1"
+          :title="item.path"
+          @click="ws.openFile(item.path)"
+        >
+          <v-icon size="15" class="mr-2 flex-shrink-0" color="primary">
+            mdi-file-document-edit-outline
+          </v-icon>
+          <div class="flex-grow-1 overflow-hidden">
+            <div class="text-body-2 text-truncate">{{ item.fileName }}</div>
+            <div class="d-flex align-center ga-2 text-caption text-medium-emphasis">
+              <span class="font-weight-medium">{{ item.source }}</span>
+              <span>•</span>
+              <span>{{ formatRelativeTime(item.modifiedAt) }}</span>
+            </div>
+          </div>
         </div>
       </div>
     </template>
@@ -269,6 +346,13 @@ const ws = useWorkspaceStore()
 
 .amd-mode-bar {
   border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  gap: 2px;
+}
+
+.amd-mode-btn {
+  min-width: 0 !important;
+  padding: 0 4px !important;
+  font-size: 11px !important;
 }
 
 .amd-sidebar-scroll {

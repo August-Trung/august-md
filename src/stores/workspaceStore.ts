@@ -8,8 +8,11 @@ import {
 } from '@/services/markdownEngine'
 import { useUiStore } from '@/stores/uiStore'
 import type {
+  AgentArtifactItem,
   OpenTabState,
   RecentFileRecord,
+  ReviewCommentRecord,
+  ReviewTag,
   SearchFileResult,
   TreeNode,
   WorkspaceRecord,
@@ -41,7 +44,12 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const searchQuery = ref('')
   const searchResults = ref<SearchFileResult[]>([])
   const searchLoading = ref(false)
-  const leftMode = ref<'files' | 'search' | 'recent'>('files')
+  const leftMode = ref<'files' | 'search' | 'recent' | 'agent'>('files')
+  const rightMode = ref<'toc' | 'review'>('toc')
+
+  const agentArtifacts = ref<AgentArtifactItem[]>([])
+  const agentLoading = ref(false)
+  const reviewComments = ref<ReviewCommentRecord[]>([])
 
   const activeHeadingId = ref<string | null>(null)
   const initialized = ref(false)
@@ -83,11 +91,16 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
   }
 
-  async function loadTabContent(tab: OpenTabState): Promise<void> {
+  async function loadTabContent(tab: OpenTabState, trackDiff = false): Promise<void> {
     tab.loading = true
     tab.error = null
     try {
       const payload = await tauriCommands.readMarkdownFile(tab.filePath)
+      if (trackDiff && tab.content && payload.content !== tab.content) {
+        tab.previousContent = tab.content
+        tab.hasUnseenDiff = true
+        useUiStore().showToast(`${payload.fileName} đã được cập nhật — bấm Diff để xem thay đổi`, 'info')
+      }
       tab.fileName = payload.fileName
       tab.dirPath = payload.dirPath
       tab.content = payload.content
@@ -135,6 +148,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       fileName,
       dirPath: '',
       content: '',
+      previousContent: null,
+      hasUnseenDiff: false,
+      diffMode: false,
       parsed: null,
       scrollY: initialScrollY,
       loading: true,
@@ -147,6 +163,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     tabs.value.push(newTab)
     activeTabId.value = newTab.id
     await loadTabContent(newTab)
+    await loadReviewComments(filePath)
     await syncTabsToDb()
   }
 
@@ -155,7 +172,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       (t) => t.filePath.toLowerCase() === filePath.toLowerCase(),
     )
     if (!target) return
-    await loadTabContent(target)
+    await loadTabContent(target, true)
   }
 
   async function closeTab(tabId: string): Promise<void> {
@@ -173,6 +190,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   async function setActiveTab(tabId: string): Promise<void> {
     if (activeTabId.value === tabId) return
     activeTabId.value = tabId
+    const found = tabs.value.find((t) => t.id === tabId)
+    if (found) {
+      await loadReviewComments(found.filePath)
+    }
     await syncTabsToDb()
   }
 
@@ -364,6 +385,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
             fileName,
             dirPath: '',
             content: '',
+            previousContent: null,
+            hasUnseenDiff: false,
+            diffMode: false,
             parsed: null,
             scrollY: saved.scrollY,
             loading: true,
@@ -388,6 +412,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         }
       }
 
+      if (activeTab.value) {
+        await loadReviewComments(activeTab.value.filePath)
+      }
       await syncTabsToDb()
     } catch (err) {
       uiStore.showToast(
@@ -395,6 +422,75 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         'error',
       )
     }
+  }
+
+  async function refreshAgentArtifacts(): Promise<void> {
+    agentLoading.value = true
+    try {
+      const extraRoots = openWorkspaces.value.map((w) => w.rootPath)
+      agentArtifacts.value = await tauriCommands.scanAgentArtifacts(extraRoots)
+    } catch {
+      // Ignore
+    } finally {
+      agentLoading.value = false
+    }
+  }
+
+  async function loadReviewComments(filePath: string): Promise<void> {
+    try {
+      reviewComments.value = await tauriCommands.listReviewComments(filePath)
+    } catch {
+      reviewComments.value = []
+    }
+  }
+
+  async function addReviewComment(
+    headingText: string,
+    selectedText: string,
+    tag: ReviewTag,
+    commentText: string,
+  ): Promise<void> {
+    const tab = activeTab.value
+    if (!tab) return
+    const rec = await tauriCommands.addReviewComment(
+      tab.filePath,
+      headingText,
+      selectedText,
+      tag,
+      commentText,
+    )
+    reviewComments.value.push(rec)
+    rightMode.value = 'review'
+  }
+
+  async function deleteReviewComment(id: string): Promise<void> {
+    await tauriCommands.deleteReviewComment(id)
+    reviewComments.value = reviewComments.value.filter((c) => c.id !== id)
+  }
+
+  async function clearReviewComments(): Promise<void> {
+    const tab = activeTab.value
+    if (!tab) return
+    await tauriCommands.clearReviewComments(tab.filePath)
+    reviewComments.value = []
+  }
+
+  function buildReviewPrompt(): string {
+    const tab = activeTab.value
+    if (!tab || reviewComments.value.length === 0) return ''
+
+    const lines = [
+      `Please update \`${tab.fileName}\` based on the following review notes:`,
+      '',
+    ]
+    reviewComments.value.forEach((c, idx) => {
+      const loc = c.headingText ? ` (Section: \`${c.headingText}\`)` : ''
+      lines.push(`${idx + 1}. **[${c.tag}]**${loc}`)
+      lines.push(`   > "${c.selectedText.replace(/\s+/g, ' ').trim()}"`)
+      lines.push(`   Comment: ${c.commentText.trim()}`)
+      lines.push('')
+    })
+    return lines.join('\n')
   }
 
   return {
@@ -409,6 +505,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     searchResults,
     searchLoading,
     leftMode,
+    rightMode,
+    agentArtifacts,
+    agentLoading,
+    reviewComments,
     activeHeadingId,
     allWorkspaceFilePaths,
     bootstrap,
@@ -426,5 +526,11 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     exportActiveToHtml,
     toggleRecentPin,
     removeRecent,
+    refreshAgentArtifacts,
+    loadReviewComments,
+    addReviewComment,
+    deleteReviewComment,
+    clearReviewComments,
+    buildReviewPrompt,
   }
 })

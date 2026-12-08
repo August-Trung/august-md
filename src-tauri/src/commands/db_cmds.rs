@@ -5,7 +5,7 @@ use tauri::State;
 use crate::db::app_repo;
 use crate::error::{AppError, AppResult};
 use crate::models::workspace::{
-    AppBootstrap, OpenTabInput, RecentFileRecord, WorkspaceRecord,
+    AppBootstrap, OpenTabInput, RecentFileRecord, ReviewCommentRecord, WorkspaceRecord,
 };
 use crate::state::AppState;
 
@@ -139,4 +139,57 @@ pub fn update_tab_scroll(
         .lock()
         .map_err(|e| AppError::Internal(e.to_string()))?;
     app_repo::update_tab_scroll(&conn, &file_path, scroll_y)
+}
+
+#[tauri::command]
+pub fn list_review_comments(
+    state: State<'_, AppState>,
+    file_path: String,
+) -> AppResult<Vec<ReviewCommentRecord>> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    app_repo::list_review_comments(&conn, &file_path)
+}
+
+#[tauri::command]
+pub fn add_review_comment(
+    state: State<'_, AppState>,
+    file_path: String,
+    heading_text: String,
+    selected_text: String,
+    tag: String,
+    comment_text: String,
+) -> AppResult<ReviewCommentRecord> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    app_repo::add_review_comment(
+        &conn,
+        &file_path,
+        &heading_text,
+        &selected_text,
+        &tag,
+        &comment_text,
+    )
+}
+
+#[tauri::command]
+pub fn delete_review_comment(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    app_repo::delete_review_comment(&conn, &id)
+}
+
+#[tauri::command]
+pub fn clear_review_comments(state: State<'_, AppState>, file_path: String) -> AppResult<()> {
+    let conn = state
+        .db
+        .lock()
+        .map_err(|e| AppError::Internal(e.to_string()))?;
+    app_repo::clear_review_comments(&conn, &file_path)
 }

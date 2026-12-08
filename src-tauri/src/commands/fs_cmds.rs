@@ -2,7 +2,7 @@ use std::path::Path;
 use tauri::State;
 
 use crate::error::AppResult;
-use crate::models::fs::{MarkdownFilePayload, SearchFileResult, TreeNode};
+use crate::models::fs::{AgentArtifactItem, MarkdownFilePayload, SearchFileResult, TreeNode};
 use crate::services::fs_service;
 use crate::state::AppState;
 
@@ -49,4 +49,9 @@ pub fn check_path_type(path: String) -> String {
     } else {
         "other".to_string()
     }
+}
+
+#[tauri::command]
+pub fn scan_agent_artifacts(extra_roots: Vec<String>) -> AppResult<Vec<AgentArtifactItem>> {
+    fs_service::scan_agent_artifacts(extra_roots)
 }

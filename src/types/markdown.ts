@@ -113,6 +113,9 @@ export interface OpenTabState {
   fileName: string
   dirPath: string
   content: string
+  previousContent: string | null
+  hasUnseenDiff: boolean
+  diffMode: boolean
   parsed: ParsedMarkdownResult | null
   scrollY: number
   loading: boolean
@@ -120,4 +123,25 @@ export interface OpenTabState {
   modifiedAt: string
   sizeBytes: number
   lineCount: number
+}
+
+export interface AgentArtifactItem {
+  path: string
+  fileName: string
+  source: string
+  modifiedAt: string
+  modifiedMs: number
+  sizeBytes: number
+}
+
+export type ReviewTag = 'FIX' | 'CUT' | 'CLARIFY' | 'NOTE'
+
+export interface ReviewCommentRecord {
+  id: string
+  filePath: string
+  headingText: string
+  selectedText: string
+  tag: ReviewTag
+  commentText: string
+  createdAt: string
 }
