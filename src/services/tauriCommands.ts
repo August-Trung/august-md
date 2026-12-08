@@ -89,6 +89,10 @@ export const tauriCommands = {
     return invoke('scan_agent_artifacts', { extraRoots })
   },
 
+  showInExplorer(path: string): Promise<void> {
+    return invoke('show_in_explorer', { path })
+  },
+
   listReviewComments(filePath: string): Promise<ReviewCommentRecord[]> {
     return invoke('list_review_comments', { filePath })
   },

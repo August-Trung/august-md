@@ -1,12 +1,42 @@
 <script setup lang="ts">
+import { ref } from 'vue'
+import { tauriCommands } from '@/services/tauriCommands'
+import { useUiStore } from '@/stores/uiStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import TreeItemRow from '@/components/TreeItemRow.vue'
 
+const ui = useUiStore()
 const ws = useWorkspaceStore()
+
+const ctxMenu = ref(false)
+const ctxPos = ref<[number, number]>([0, 0])
+const ctxTarget = ref<{ path: string; isDir: boolean } | null>(null)
 
 function openAgentTab() {
   ws.leftMode = 'agent'
   ws.refreshAgentArtifacts()
+}
+
+function openFileContextMenu(event: MouseEvent, path: string, isDir = false) {
+  ctxTarget.value = { path, isDir }
+  ctxPos.value = [event.clientX, event.clientY]
+  ctxMenu.value = true
+}
+
+async function handleCtxOpen() {
+  if (!ctxTarget.value || ctxTarget.value.isDir) return
+  await ws.openFile(ctxTarget.value.path)
+}
+
+async function handleCtxShowInExplorer() {
+  if (!ctxTarget.value) return
+  await tauriCommands.showInExplorer(ctxTarget.value.path)
+}
+
+async function handleCtxCopyPath() {
+  if (!ctxTarget.value) return
+  await navigator.clipboard.writeText(ctxTarget.value.path)
+  ui.showToast('Đã copy đường dẫn file', 'info')
 }
 
 function formatRelativeTime(iso: string): string {
@@ -21,338 +51,396 @@ function formatRelativeTime(iso: string): string {
 </script>
 
 <template>
-  <aside class="amd-left-sidebar d-flex flex-column">
-    <div class="amd-mode-bar d-flex align-center px-1 py-1">
+  <aside class="amd-left-sidebar d-flex">
+    <!-- Vertical Activity Rail (no cramped horizontal tabs) -->
+    <nav class="amd-activity-rail d-flex flex-column align-center py-2 ga-2">
       <v-btn
-        size="x-small"
-        class="amd-mode-btn flex-grow-1"
-        :variant="ws.leftMode === 'files' ? 'tonal' : 'text'"
-        :color="ws.leftMode === 'files' ? 'primary' : undefined"
-        title="Workspace Projects"
+        icon
+        size="small"
+        class="amd-rail-btn"
+        :class="{ active: ws.leftMode === 'files' }"
+        title="Projects & Files"
         @click="ws.leftMode = 'files'"
       >
-        <v-icon size="15">mdi-folder-outline</v-icon>
-        <span class="ml-1">Files</span>
+        <v-icon size="20">mdi-folder-outline</v-icon>
       </v-btn>
+
       <v-btn
-        size="x-small"
-        class="amd-mode-btn flex-grow-1"
-        :variant="ws.leftMode === 'agent' ? 'tonal' : 'text'"
-        :color="ws.leftMode === 'agent' ? 'primary' : undefined"
+        icon
+        size="small"
+        class="amd-rail-btn"
+        :class="{ active: ws.leftMode === 'agent' }"
         title="Agent Radar (Antigravity / Claude / Codex)"
         @click="openAgentTab"
       >
-        <v-icon size="15">mdi-robot-outline</v-icon>
-        <span class="ml-1">Agent</span>
+        <v-icon size="20">mdi-robot-outline</v-icon>
       </v-btn>
+
       <v-btn
-        size="x-small"
-        class="amd-mode-btn flex-grow-1"
-        :variant="ws.leftMode === 'search' ? 'tonal' : 'text'"
-        :color="ws.leftMode === 'search' ? 'primary' : undefined"
-        title="Search in Folders"
+        icon
+        size="small"
+        class="amd-rail-btn"
+        :class="{ active: ws.leftMode === 'search' }"
+        title="Search in Folders (Ctrl+Shift+F)"
         @click="ws.leftMode = 'search'"
       >
-        <v-icon size="15">mdi-magnify</v-icon>
-        <span class="ml-1">Search</span>
+        <v-icon size="20">mdi-magnify</v-icon>
       </v-btn>
+
       <v-btn
-        size="x-small"
-        class="amd-mode-btn flex-grow-1"
-        :variant="ws.leftMode === 'recent' ? 'tonal' : 'text'"
-        :color="ws.leftMode === 'recent' ? 'primary' : undefined"
-        title="Recent Files"
+        icon
+        size="small"
+        class="amd-rail-btn"
+        :class="{ active: ws.leftMode === 'recent' }"
+        title="Recent & Pinned Files"
         @click="ws.leftMode = 'recent'"
       >
-        <v-icon size="15">mdi-history</v-icon>
-        <span class="ml-1">Recent</span>
+        <v-icon size="20">mdi-history</v-icon>
       </v-btn>
-    </div>
+    </nav>
 
-    <!-- FILES MODE (Multi-Folder Project Tree) -->
-    <template v-if="ws.leftMode === 'files'">
-      <div class="d-flex align-center justify-space-between px-3 py-2">
-        <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
-          Projects
-        </span>
-        <v-btn
-          icon
-          size="x-small"
-          title="Add Folder to Workspace"
-          @click="ws.pickAndOpenFolder"
-        >
-          <v-icon size="16">mdi-folder-plus-outline</v-icon>
-        </v-btn>
-      </div>
-
-      <div v-if="ws.openWorkspaces.length > 0" class="px-2 pb-2">
-        <v-text-field
-          v-model="ws.treeFilter"
-          placeholder="Filter files..."
-          density="compact"
-          variant="outlined"
-          hide-details
-          clearable
-          prepend-inner-icon="mdi-filter-variant"
-        />
-      </div>
-
-      <div class="amd-sidebar-scroll flex-grow-1">
-        <div
-          v-if="ws.openWorkspaces.length === 0"
-          class="pa-4 text-center text-body-2 text-medium-emphasis"
-        >
-          <p class="mb-3">Add one or more folders to browse Markdown files.</p>
+    <!-- Panel Content -->
+    <div class="amd-left-panel d-flex flex-column flex-grow-1 overflow-hidden">
+      <!-- FILES MODE -->
+      <template v-if="ws.leftMode === 'files'">
+        <div class="d-flex align-center justify-space-between px-3 py-2 amd-panel-header">
+          <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
+            Projects
+          </span>
           <v-btn
-            color="primary"
-            variant="tonal"
+            icon
             size="small"
-            prepend-icon="mdi-folder-plus-outline"
+            title="Add Folder to Workspace"
             @click="ws.pickAndOpenFolder"
           >
-            Add Folder
+            <v-icon size="18">mdi-folder-plus-outline</v-icon>
           </v-btn>
         </div>
 
-        <div
-          v-for="folder in ws.openWorkspaces"
-          :key="folder.id"
-          class="amd-ws-group mb-1"
-        >
+        <div v-if="ws.openWorkspaces.length > 0" class="px-2 pt-2 pb-2">
+          <v-text-field
+            v-model="ws.treeFilter"
+            placeholder="Filter files..."
+            density="compact"
+            variant="outlined"
+            hide-details
+            clearable
+            prepend-inner-icon="mdi-filter-variant"
+          />
+        </div>
+
+        <div class="amd-sidebar-scroll flex-grow-1">
           <div
-            class="amd-ws-root-row d-flex align-center px-2"
-            :title="folder.rootPath"
-            @click="folder.expanded = !folder.expanded"
+            v-if="ws.openWorkspaces.length === 0"
+            class="pa-4 text-center text-body-2 text-medium-emphasis"
           >
-            <v-icon size="16" class="mr-1 opacity-75">
-              {{ folder.expanded || ws.treeFilter ? 'mdi-chevron-down' : 'mdi-chevron-right' }}
-            </v-icon>
-            <v-icon size="16" class="mr-2" color="primary">
-              {{ folder.expanded || ws.treeFilter ? 'mdi-folder-open-outline' : 'mdi-folder-outline' }}
-            </v-icon>
-            <span class="amd-ws-name text-truncate flex-grow-1 font-weight-medium">
-              {{ folder.name }}
-            </span>
-            <div class="amd-ws-actions d-flex align-center">
-              <v-btn
-                icon
-                size="x-small"
-                title="Refresh folder"
-                @click.stop="ws.refreshWorkspaceFolder(folder.id)"
-              >
-                <v-icon size="13">mdi-refresh</v-icon>
-              </v-btn>
-              <v-btn
-                icon
-                size="x-small"
-                title="Remove folder from tree"
-                @click.stop="ws.removeWorkspaceFolder(folder.id)"
-              >
-                <v-icon size="13">mdi-close</v-icon>
-              </v-btn>
-            </div>
-          </div>
-
-          <v-progress-linear v-if="folder.loading" indeterminate color="primary" height="2" />
-
-          <template v-if="folder.expanded || ws.treeFilter">
-            <div
-              v-if="folder.tree.length === 0 && !folder.loading"
-              class="pl-8 py-1 text-caption text-medium-emphasis"
+            <p class="mb-3">Add one or more folders to browse Markdown files.</p>
+            <v-btn
+              color="primary"
+              variant="tonal"
+              size="small"
+              prepend-icon="mdi-folder-plus-outline"
+              @click="ws.pickAndOpenFolder"
             >
-              No .md files
+              Add Folder
+            </v-btn>
+          </div>
+
+          <div
+            v-for="folder in ws.openWorkspaces"
+            :key="folder.id"
+            class="amd-ws-group mb-1"
+          >
+            <div
+              class="amd-ws-root-row d-flex align-center px-2"
+              :title="folder.rootPath"
+              @click="folder.expanded = !folder.expanded"
+              @contextmenu.prevent.stop="openFileContextMenu($event, folder.rootPath, true)"
+            >
+              <v-icon size="16" class="mr-1 opacity-75">
+                {{ folder.expanded || ws.treeFilter ? 'mdi-chevron-down' : 'mdi-chevron-right' }}
+              </v-icon>
+              <v-icon size="16" class="mr-2" color="primary">
+                {{ folder.expanded || ws.treeFilter ? 'mdi-folder-open-outline' : 'mdi-folder-outline' }}
+              </v-icon>
+              <span class="amd-ws-name text-truncate flex-grow-1 font-weight-medium">
+                {{ folder.name }}
+              </span>
+              <div class="amd-ws-actions d-flex align-center">
+                <v-btn
+                  icon
+                  size="x-small"
+                  title="Refresh folder"
+                  @click.stop="ws.refreshWorkspaceFolder(folder.id)"
+                >
+                  <v-icon size="14">mdi-refresh</v-icon>
+                </v-btn>
+                <v-btn
+                  icon
+                  size="x-small"
+                  title="Remove folder from tree"
+                  @click.stop="ws.removeWorkspaceFolder(folder.id)"
+                >
+                  <v-icon size="14">mdi-close</v-icon>
+                </v-btn>
+              </div>
             </div>
-            <TreeItemRow
-              v-for="node in folder.tree"
-              :key="node.path"
-              :node="node"
-              :depth="1"
-              :active-file-path="ws.activeTab?.filePath ?? null"
-              :filter-text="ws.treeFilter"
-              @open-file="ws.openFile($event)"
-            />
+
+            <v-progress-linear v-if="folder.loading" indeterminate color="primary" height="2" />
+
+            <template v-if="folder.expanded || ws.treeFilter">
+              <div
+                v-if="folder.tree.length === 0 && !folder.loading"
+                class="pl-8 py-1 text-caption text-medium-emphasis"
+              >
+                No .md files
+              </div>
+              <TreeItemRow
+                v-for="node in folder.tree"
+                :key="node.path"
+                :node="node"
+                :depth="1"
+                :active-file-path="ws.activeTab?.filePath ?? null"
+                :filter-text="ws.treeFilter"
+                @open-file="ws.openFile($event)"
+                @context-file="openFileContextMenu($event.event, $event.path, $event.isDir)"
+              />
+            </template>
+          </div>
+        </div>
+      </template>
+
+      <!-- AGENT RADAR MODE -->
+      <template v-else-if="ws.leftMode === 'agent'">
+        <div class="d-flex align-center justify-space-between px-3 py-2 amd-panel-header">
+          <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
+            Agent Radar
+          </span>
+          <v-btn
+            icon
+            size="small"
+            title="Refresh Agent Artifacts"
+            @click="ws.refreshAgentArtifacts"
+          >
+            <v-icon size="17">mdi-refresh</v-icon>
+          </v-btn>
+        </div>
+
+        <div class="amd-sidebar-scroll flex-grow-1 px-2 pt-2">
+          <v-progress-linear v-if="ws.agentLoading" indeterminate color="primary" />
+
+          <div
+            v-if="ws.agentArtifacts.length === 0 && !ws.agentLoading"
+            class="pa-4 text-center text-caption text-medium-emphasis"
+          >
+            No agent plans or artifacts found yet.
+          </div>
+
+          <div
+            v-for="item in ws.agentArtifacts"
+            :key="item.path"
+            class="amd-recent-item d-flex align-center px-2 py-2 rounded mb-1"
+            :title="item.path"
+            @click="ws.openFile(item.path)"
+            @contextmenu.prevent.stop="openFileContextMenu($event, item.path)"
+          >
+            <v-icon size="16" class="mr-2 flex-shrink-0" color="primary">
+              mdi-file-document-edit-outline
+            </v-icon>
+            <div class="flex-grow-1 overflow-hidden">
+              <div class="text-body-2 text-truncate">{{ item.fileName }}</div>
+              <div class="d-flex align-center ga-2 text-caption text-medium-emphasis">
+                <span class="font-weight-medium">{{ item.source }}</span>
+                <span>•</span>
+                <span>{{ formatRelativeTime(item.modifiedAt) }}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <!-- SEARCH MODE -->
+      <template v-else-if="ws.leftMode === 'search'">
+        <div class="px-3 py-2 amd-panel-header">
+          <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
+            Search in Folders
+          </span>
+        </div>
+
+        <div class="pa-2">
+          <v-text-field
+            v-model="ws.searchQuery"
+            placeholder="Search across folders (Enter)"
+            density="compact"
+            variant="outlined"
+            hide-details
+            clearable
+            prepend-inner-icon="mdi-magnify"
+            @keydown.enter="ws.runWorkspaceSearch"
+          />
+        </div>
+
+        <div class="amd-sidebar-scroll flex-grow-1 px-2">
+          <v-progress-linear v-if="ws.searchLoading" indeterminate color="primary" />
+
+          <div
+            v-if="ws.openWorkspaces.length === 0"
+            class="pa-4 text-center text-caption text-medium-emphasis"
+          >
+            Add a folder first to search across files.
+          </div>
+
+          <div
+            v-else-if="ws.searchResults.length === 0 && !ws.searchLoading && ws.searchQuery"
+            class="pa-4 text-center text-caption text-medium-emphasis"
+          >
+            No matches found.
+          </div>
+
+          <div
+            v-for="fileRes in ws.searchResults"
+            :key="fileRes.filePath"
+            class="amd-search-group mb-3"
+          >
+            <div
+              class="amd-search-file text-caption font-weight-bold text-truncate px-2 py-1"
+              :title="fileRes.filePath"
+              @click="ws.openFile(fileRes.filePath)"
+              @contextmenu.prevent.stop="openFileContextMenu($event, fileRes.filePath)"
+            >
+              {{ fileRes.relativePath }}
+              <span class="opacity-60 ml-1">({{ fileRes.matches.length }})</span>
+            </div>
+            <div
+              v-for="m in fileRes.matches"
+              :key="`${fileRes.filePath}:${m.lineNumber}`"
+              class="amd-search-line text-caption px-2 py-1"
+              @click="ws.openFile(fileRes.filePath)"
+              @contextmenu.prevent.stop="openFileContextMenu($event, fileRes.filePath)"
+            >
+              <span class="amd-line-num mr-2">{{ m.lineNumber }}</span>
+              <span class="text-truncate">{{ m.lineText }}</span>
+            </div>
+          </div>
+        </div>
+      </template>
+
+      <!-- RECENT MODE -->
+      <template v-else>
+        <div class="px-3 py-2 amd-panel-header">
+          <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
+            Recent &amp; Pinned
+          </span>
+        </div>
+
+        <div class="amd-sidebar-scroll flex-grow-1 pa-2">
+          <div
+            v-if="ws.recentFiles.length === 0"
+            class="pa-4 text-center text-caption text-medium-emphasis"
+          >
+            No recent files yet.
+          </div>
+
+          <div
+            v-for="rec in ws.recentFiles"
+            :key="rec.id"
+            class="amd-recent-item d-flex align-center px-2 py-2 rounded"
+            :title="rec.filePath"
+            @click="ws.openFile(rec.filePath, rec.lastScrollY)"
+            @contextmenu.prevent.stop="openFileContextMenu($event, rec.filePath)"
+          >
+            <v-icon
+              size="15"
+              class="mr-2 flex-shrink-0"
+              :color="rec.isPinned ? 'primary' : undefined"
+            >
+              {{ rec.isPinned ? 'mdi-pin' : 'mdi-file-document-outline' }}
+            </v-icon>
+            <div class="flex-grow-1 overflow-hidden">
+              <div class="text-body-2 text-truncate">{{ rec.title }}</div>
+              <div class="text-caption text-medium-emphasis text-truncate">
+                {{ rec.filePath }}
+              </div>
+            </div>
+            <v-btn
+              icon
+              size="x-small"
+              :title="rec.isPinned ? 'Unpin' : 'Pin'"
+              @click.stop="ws.toggleRecentPin(rec)"
+            >
+              <v-icon size="14">{{ rec.isPinned ? 'mdi-pin-off' : 'mdi-pin-outline' }}</v-icon>
+            </v-btn>
+            <v-btn
+              icon
+              size="x-small"
+              title="Remove from history"
+              @click.stop="ws.removeRecent(rec.id)"
+            >
+              <v-icon size="14">mdi-close</v-icon>
+            </v-btn>
+          </div>
+        </div>
+      </template>
+    </div>
+
+    <!-- Custom File Context Menu -->
+    <v-menu v-model="ctxMenu" :target="ctxPos" location="bottom start">
+      <v-list density="compact" min-width="190">
+        <v-list-item v-if="!ctxTarget?.isDir" @click="handleCtxOpen">
+          <template #prepend>
+            <v-icon size="17">mdi-file-eye-outline</v-icon>
           </template>
-        </div>
-      </div>
-    </template>
-
-    <!-- AGENT RADAR MODE -->
-    <template v-else-if="ws.leftMode === 'agent'">
-      <div class="d-flex align-center justify-space-between px-3 py-2">
-        <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
-          Agent Radar
-        </span>
-        <v-btn
-          icon
-          size="x-small"
-          title="Refresh Agent Artifacts"
-          @click="ws.refreshAgentArtifacts"
-        >
-          <v-icon size="15">mdi-refresh</v-icon>
-        </v-btn>
-      </div>
-
-      <div class="amd-sidebar-scroll flex-grow-1 px-2">
-        <v-progress-linear v-if="ws.agentLoading" indeterminate color="primary" />
-
-        <div
-          v-if="ws.agentArtifacts.length === 0 && !ws.agentLoading"
-          class="pa-4 text-center text-caption text-medium-emphasis"
-        >
-          No agent plans or artifacts found yet.
-        </div>
-
-        <div
-          v-for="item in ws.agentArtifacts"
-          :key="item.path"
-          class="amd-recent-item d-flex align-center px-2 py-1 rounded mb-1"
-          :title="item.path"
-          @click="ws.openFile(item.path)"
-        >
-          <v-icon size="15" class="mr-2 flex-shrink-0" color="primary">
-            mdi-file-document-edit-outline
-          </v-icon>
-          <div class="flex-grow-1 overflow-hidden">
-            <div class="text-body-2 text-truncate">{{ item.fileName }}</div>
-            <div class="d-flex align-center ga-2 text-caption text-medium-emphasis">
-              <span class="font-weight-medium">{{ item.source }}</span>
-              <span>•</span>
-              <span>{{ formatRelativeTime(item.modifiedAt) }}</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </template>
-
-    <!-- SEARCH MODE -->
-    <template v-else-if="ws.leftMode === 'search'">
-      <div class="pa-2">
-        <v-text-field
-          v-model="ws.searchQuery"
-          placeholder="Search across folders (Enter)"
-          density="compact"
-          variant="outlined"
-          hide-details
-          clearable
-          prepend-inner-icon="mdi-magnify"
-          @keydown.enter="ws.runWorkspaceSearch"
-        />
-      </div>
-
-      <div class="amd-sidebar-scroll flex-grow-1 px-2">
-        <v-progress-linear v-if="ws.searchLoading" indeterminate color="primary" />
-
-        <div
-          v-if="ws.openWorkspaces.length === 0"
-          class="pa-4 text-center text-caption text-medium-emphasis"
-        >
-          Add a folder first to search across files.
-        </div>
-
-        <div
-          v-else-if="ws.searchResults.length === 0 && !ws.searchLoading && ws.searchQuery"
-          class="pa-4 text-center text-caption text-medium-emphasis"
-        >
-          No matches found.
-        </div>
-
-        <div
-          v-for="fileRes in ws.searchResults"
-          :key="fileRes.filePath"
-          class="amd-search-group mb-3"
-        >
-          <div
-            class="amd-search-file text-caption font-weight-bold text-truncate px-2 py-1"
-            :title="fileRes.filePath"
-            @click="ws.openFile(fileRes.filePath)"
-          >
-            {{ fileRes.relativePath }}
-            <span class="opacity-60 ml-1">({{ fileRes.matches.length }})</span>
-          </div>
-          <div
-            v-for="m in fileRes.matches"
-            :key="`${fileRes.filePath}:${m.lineNumber}`"
-            class="amd-search-line text-caption px-2 py-1"
-            @click="ws.openFile(fileRes.filePath)"
-          >
-            <span class="amd-line-num mr-2">{{ m.lineNumber }}</span>
-            <span class="text-truncate">{{ m.lineText }}</span>
-          </div>
-        </div>
-      </div>
-    </template>
-
-    <!-- RECENT MODE -->
-    <template v-else>
-      <div class="amd-sidebar-scroll flex-grow-1 pa-2">
-        <div
-          v-if="ws.recentFiles.length === 0"
-          class="pa-4 text-center text-caption text-medium-emphasis"
-        >
-          No recent files yet.
-        </div>
-
-        <div
-          v-for="rec in ws.recentFiles"
-          :key="rec.id"
-          class="amd-recent-item d-flex align-center px-2 py-1 rounded"
-          :title="rec.filePath"
-          @click="ws.openFile(rec.filePath, rec.lastScrollY)"
-        >
-          <v-icon
-            size="15"
-            class="mr-2 flex-shrink-0"
-            :color="rec.isPinned ? 'primary' : undefined"
-          >
-            {{ rec.isPinned ? 'mdi-pin' : 'mdi-file-document-outline' }}
-          </v-icon>
-          <div class="flex-grow-1 overflow-hidden">
-            <div class="text-body-2 text-truncate">{{ rec.title }}</div>
-            <div class="text-caption text-medium-emphasis text-truncate">
-              {{ rec.filePath }}
-            </div>
-          </div>
-          <v-btn
-            icon
-            size="x-small"
-            :title="rec.isPinned ? 'Unpin' : 'Pin'"
-            @click.stop="ws.toggleRecentPin(rec)"
-          >
-            <v-icon size="14">{{ rec.isPinned ? 'mdi-pin-off' : 'mdi-pin-outline' }}</v-icon>
-          </v-btn>
-          <v-btn
-            icon
-            size="x-small"
-            title="Remove from history"
-            @click.stop="ws.removeRecent(rec.id)"
-          >
-            <v-icon size="14">mdi-close</v-icon>
-          </v-btn>
-        </div>
-      </div>
-    </template>
+          <v-list-item-title>Mở file</v-list-item-title>
+        </v-list-item>
+        <v-list-item @click="handleCtxShowInExplorer">
+          <template #prepend>
+            <v-icon size="17">mdi-folder-open-outline</v-icon>
+          </template>
+          <v-list-item-title>Show in Explorer</v-list-item-title>
+        </v-list-item>
+        <v-list-item @click="handleCtxCopyPath">
+          <template #prepend>
+            <v-icon size="17">mdi-content-copy</v-icon>
+          </template>
+          <v-list-item-title>Copy File Path</v-list-item-title>
+        </v-list-item>
+      </v-list>
+    </v-menu>
   </aside>
 </template>
 
 <style scoped>
 .amd-left-sidebar {
-  width: 270px;
-  min-width: 240px;
+  width: 304px;
+  min-width: 270px;
   border-right: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   background: rgb(var(--v-theme-surface));
   height: 100%;
   overflow: hidden;
 }
 
-.amd-mode-bar {
-  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
-  gap: 2px;
+.amd-activity-rail {
+  width: 46px;
+  flex-shrink: 0;
+  border-right: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  background: rgba(var(--v-theme-surface-variant), 0.35);
 }
 
-.amd-mode-btn {
-  min-width: 0 !important;
-  padding: 0 4px !important;
-  font-size: 11px !important;
+.amd-rail-btn {
+  width: 36px !important;
+  height: 36px !important;
+  border-radius: 8px !important;
+  color: rgba(var(--v-theme-on-surface), 0.65);
+}
+
+.amd-rail-btn.active {
+  background: rgba(var(--v-theme-primary), 0.16);
+  color: rgb(var(--v-theme-primary));
+}
+
+.amd-panel-header {
+  height: 38px;
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
 .amd-sidebar-scroll {

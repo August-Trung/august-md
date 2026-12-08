@@ -44,6 +44,19 @@ function tagColor(tag: ReviewTag): string {
   }
 }
 
+function tagLabel(tag: ReviewTag): string {
+  switch (tag) {
+    case 'FIX':
+      return 'Sửa lại'
+    case 'CUT':
+      return 'Cắt bỏ'
+    case 'CLARIFY':
+      return 'Làm rõ'
+    case 'NOTE':
+      return 'Ghi chú'
+  }
+}
+
 async function copyPromptForAgent() {
   const prompt = ws.buildReviewPrompt()
   if (!prompt) return
@@ -60,24 +73,24 @@ async function confirmClearAll() {
 
 <template>
   <aside class="amd-right-sidebar d-flex flex-column">
-    <div class="amd-right-tabs d-flex align-center px-1 py-1 ga-1">
+    <div class="amd-right-tabs d-flex align-center px-2 py-1 ga-2">
       <v-btn
-        size="x-small"
+        size="small"
         class="flex-grow-1"
         :variant="ws.rightMode === 'toc' ? 'tonal' : 'text'"
         :color="ws.rightMode === 'toc' ? 'primary' : undefined"
         @click="ws.rightMode = 'toc'"
       >
-        Outline
+        Mục lục
       </v-btn>
       <v-btn
-        size="x-small"
+        size="small"
         class="flex-grow-1"
         :variant="ws.rightMode === 'review' ? 'tonal' : 'text'"
         :color="ws.rightMode === 'review' ? 'primary' : undefined"
         @click="ws.rightMode = 'review'"
       >
-        Review ({{ ws.reviewComments.length }})
+        Ghi chú ({{ ws.reviewComments.length }})
       </v-btn>
     </div>
 
@@ -164,8 +177,8 @@ async function confirmClearAll() {
           class="amd-comment-card pa-2 mb-2 rounded"
         >
           <div class="d-flex align-center justify-space-between mb-1">
-            <v-chip size="x-small" :color="tagColor(c.tag)" variant="flat">
-              {{ c.tag }}
+            <v-chip size="small" :color="tagColor(c.tag)" variant="flat">
+              {{ tagLabel(c.tag) }}
             </v-chip>
             <v-btn
               icon

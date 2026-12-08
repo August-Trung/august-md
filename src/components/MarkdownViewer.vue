@@ -34,10 +34,10 @@ const commentText = ref('')
 const reviewSummaryNote = ref('')
 const editDraft = ref('')
 const reviewTags: { value: ReviewTag; label: string; color: string }[] = [
-  { value: 'FIX', label: 'FIX', color: 'error' },
-  { value: 'CUT', label: 'CUT', color: 'warning' },
-  { value: 'CLARIFY', label: 'CLARIFY', color: 'info' },
-  { value: 'NOTE', label: 'NOTE', color: 'secondary' },
+  { value: 'FIX', label: 'Sửa lại', color: 'error' },
+  { value: 'CUT', label: 'Cắt bỏ', color: 'warning' },
+  { value: 'CLARIFY', label: 'Làm rõ', color: 'info' },
+  { value: 'NOTE', label: 'Ghi chú', color: 'secondary' },
 ]
 
 const computedDiff = computed(() => {
@@ -632,13 +632,13 @@ onBeforeUnmount(() => {
         Review Note
       </v-btn>
 
-      <v-card v-else width="340" class="pa-3 amd-inline-composer" elevation="12">
+      <v-card v-else width="380" class="pa-3 amd-inline-composer" elevation="12">
         <div class="d-flex align-center justify-space-between mb-2">
-          <div class="d-flex ga-1">
+          <div class="d-flex flex-wrap ga-2">
             <v-chip
               v-for="t in reviewTags"
               :key="t.value"
-              size="x-small"
+              size="small"
               :color="commentTag === t.value ? t.color : undefined"
               :variant="commentTag === t.value ? 'flat' : 'outlined'"
               @click="commentTag = t.value"

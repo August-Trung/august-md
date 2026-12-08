@@ -11,6 +11,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   openFile: [path: string]
+  contextFile: [payload: { event: MouseEvent; path: string; isDir: boolean }]
 }>()
 
 const expanded = ref(props.depth < 1)
@@ -56,6 +57,7 @@ function handleClick() {
       :style="{ paddingLeft: `${depth * 14 + 10}px` }"
       :title="node.path"
       @click="handleClick"
+      @contextmenu.prevent.stop="emit('contextFile', { event: $event, path: node.path, isDir: node.isDir })"
     >
       <v-icon v-if="node.isDir" size="16" class="mr-1 opacity-75">
         {{ isExpanded ? 'mdi-chevron-down' : 'mdi-chevron-right' }}
@@ -88,6 +90,7 @@ function handleClick() {
         :active-file-path="activeFilePath"
         :filter-text="filterText"
         @open-file="emit('openFile', $event)"
+        @context-file="emit('contextFile', $event)"
       />
     </template>
   </template>

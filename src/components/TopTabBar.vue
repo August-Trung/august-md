@@ -1,11 +1,14 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import { useTheme } from 'vuetify'
+import { tauriCommands } from '@/services/tauriCommands'
 import { useUiStore } from '@/stores/uiStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { useUpdaterStore } from '@/stores/updaterStore'
 import type {
   ContentWidthOption,
   FontFamilyOption,
+  OpenTabState,
   ReadingTheme,
 } from '@/types/markdown'
 
@@ -13,6 +16,21 @@ const ui = useUiStore()
 const ws = useWorkspaceStore()
 const updater = useUpdaterStore()
 const vuetifyTheme = useTheme()
+
+const tabCtxMenu = ref(false)
+const tabCtxPos = ref<[number, number]>([0, 0])
+const tabCtxTarget = ref<OpenTabState | null>(null)
+
+function openTabContextMenu(event: MouseEvent, tab: OpenTabState) {
+  tabCtxTarget.value = tab
+  tabCtxPos.value = [event.clientX, event.clientY]
+  tabCtxMenu.value = true
+}
+
+async function copyTabPath(path: string) {
+  await navigator.clipboard.writeText(path)
+  ui.showToast('Đã copy đường dẫn file', 'info')
+}
 
 const themeOptions: { id: ReadingTheme; label: string; icon: string }[] = [
   { id: 'augustDark', label: 'August Dark', icon: 'mdi-weather-night' },
@@ -65,6 +83,7 @@ function handlePrintPdf() {
         :title="tab.filePath"
         @click="ws.setActiveTab(tab.id)"
         @auxclick.middle.prevent="ws.closeTab(tab.id)"
+        @contextmenu.prevent.stop="openTabContextMenu($event, tab)"
       >
         <span v-if="tab.pendingReviewId" class="amd-review-dot mr-1" title="Waiting for your review" />
         <v-icon size="15" class="mr-1 opacity-75">mdi-language-markdown-outline</v-icon>
@@ -304,6 +323,38 @@ function handlePrintPdf() {
         <v-icon size="18">mdi-dock-right</v-icon>
       </v-btn>
     </div>
+
+    <v-menu v-model="tabCtxMenu" :target="tabCtxPos" location="bottom start">
+      <v-list density="compact" min-width="190">
+        <v-list-item
+          v-if="tabCtxTarget"
+          @click="tauriCommands.showInExplorer(tabCtxTarget.filePath)"
+        >
+          <template #prepend>
+            <v-icon size="17">mdi-folder-open-outline</v-icon>
+          </template>
+          <v-list-item-title>Show in Explorer</v-list-item-title>
+        </v-list-item>
+        <v-list-item
+          v-if="tabCtxTarget"
+          @click="copyTabPath(tabCtxTarget.filePath)"
+        >
+          <template #prepend>
+            <v-icon size="17">mdi-content-copy</v-icon>
+          </template>
+          <v-list-item-title>Copy File Path</v-list-item-title>
+        </v-list-item>
+        <v-list-item
+          v-if="tabCtxTarget"
+          @click="ws.closeTab(tabCtxTarget.id)"
+        >
+          <template #prepend>
+            <v-icon size="17">mdi-close</v-icon>
+          </template>
+          <v-list-item-title>Đóng Tab</v-list-item-title>
+        </v-list-item>
+      </v-list>
+    </v-menu>
   </header>
 </template>
 

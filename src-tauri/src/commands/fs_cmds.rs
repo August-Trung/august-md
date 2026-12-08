@@ -60,3 +60,29 @@ pub fn check_path_type(path: String) -> String {
 pub fn scan_agent_artifacts(extra_roots: Vec<String>) -> AppResult<Vec<AgentArtifactItem>> {
     fs_service::scan_agent_artifacts(extra_roots)
 }
+
+#[tauri::command]
+pub fn show_in_explorer(path: String) -> AppResult<()> {
+    #[cfg(target_os = "windows")]
+    {
+        let normalized = path.replace('/', "\\");
+        std::process::Command::new("explorer")
+            .args(["/select,", &normalized])
+            .spawn()?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .args(["-R", &path])
+            .spawn()?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Some(parent) = Path::new(&path).parent() {
+            std::process::Command::new("xdg-open")
+                .arg(parent)
+                .spawn()?;
+        }
+    }
+    Ok(())
+}
