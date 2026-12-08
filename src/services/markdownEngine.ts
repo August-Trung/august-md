@@ -298,7 +298,10 @@ export function parseMarkdownDocument(
       return `<div class="amd-mermaid" data-mermaid="${encoded}">
         <div class="amd-mermaid-toolbar">
           <span class="amd-mermaid-badge">Mermaid</span>
-          <button type="button" class="amd-mermaid-zoom" title="Zoom diagram">Zoom</button>
+          <div class="amd-mermaid-actions">
+            <button type="button" class="amd-mermaid-copy-png" title="Copy diagram as PNG">Copy PNG</button>
+            <button type="button" class="amd-mermaid-zoom" title="Zoom diagram">Zoom</button>
+          </div>
         </div>
         <div class="amd-mermaid-canvas">
           <pre class="amd-mermaid-loading">${escapeHtml(code)}</pre>

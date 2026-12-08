@@ -11,8 +11,8 @@ const installingId = ref<string | null>(null)
 
 const ruleSnippet = `# Markdown & Plan Review
 When presenting implementation plans, technical specs, or long Markdown reports to the user:
-- Use the \`august-md\` MCP tool \`review_plan\` to open the plan in August Md and wait for user approval/feedback before coding.
-- Use \`open_markdown\` to display rich reports, tables, or Mermaid diagrams cleanly instead of dumping long walls of text in chat.`
+- Use the \`august-md\` MCP tool \`present_markdown\` with \`mode: "review"\` to open the plan in August Md and wait for user approval/feedback before coding.
+- Use \`present_markdown\` with \`mode: "read"\` to display rich reports, tables, or Mermaid diagrams cleanly instead of dumping long walls of text in chat.`
 
 async function refresh() {
   loading.value = true
@@ -114,7 +114,7 @@ watch(
         <div class="font-weight-bold mb-1">Cách dùng sau khi bấm Connect:</div>
         <div>1. Bấm <strong>Connect</strong> ở trên rồi <strong>mở cuộc trò chuyện mới</strong> (hoặc reload Agent) để Agent nạp tool <code>august-md</code>.</div>
         <div>2. Bấm <strong>Copy Rule</strong> bên dưới dán vào Global Rules (hoặc dặn Agent mở plan bằng <code>august-md</code>).</div>
-        <div>3. Khi Agent gọi <code>review_plan</code>, app tự bật lên để bạn đọc, gắn ghi chú rồi bấm <strong>Approve / Send Feedback</strong>.</div>
+        <div>3. Khi Agent gọi <code>present_markdown</code>, app tự bật lên để bạn đọc, gắn ghi chú rồi bấm <strong>Approve / Send Feedback</strong>.</div>
       </div>
 
       <v-divider class="mb-3" />

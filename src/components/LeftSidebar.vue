@@ -39,6 +39,15 @@ async function handleCtxCopyPath() {
   ui.showToast('Đã copy đường dẫn file', 'info')
 }
 
+async function openSearchResult(filePath: string) {
+  const q = ws.searchQuery.trim()
+  await ws.openFile(filePath)
+  if (q) {
+    ui.findQuery = q
+    ui.triggerFindFocus()
+  }
+}
+
 function formatRelativeTime(iso: string): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000))
   if (diffSec < 60) return 'just now'
@@ -305,7 +314,7 @@ function formatRelativeTime(iso: string): string {
             <div
               class="amd-search-file text-caption font-weight-bold text-truncate px-2 py-1"
               :title="fileRes.filePath"
-              @click="ws.openFile(fileRes.filePath)"
+              @click="openSearchResult(fileRes.filePath)"
               @contextmenu.prevent.stop="openFileContextMenu($event, fileRes.filePath)"
             >
               {{ fileRes.relativePath }}
@@ -315,7 +324,7 @@ function formatRelativeTime(iso: string): string {
               v-for="m in fileRes.matches"
               :key="`${fileRes.filePath}:${m.lineNumber}`"
               class="amd-search-line text-caption px-2 py-1"
-              @click="ws.openFile(fileRes.filePath)"
+              @click="openSearchResult(fileRes.filePath)"
               @contextmenu.prevent.stop="openFileContextMenu($event, fileRes.filePath)"
             >
               <span class="amd-line-num mr-2">{{ m.lineNumber }}</span>

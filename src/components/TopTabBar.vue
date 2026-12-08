@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useTheme } from 'vuetify'
+import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { tauriCommands } from '@/services/tauriCommands'
 import { useUiStore } from '@/stores/uiStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import { useUpdaterStore } from '@/stores/updaterStore'
 import type {
   ContentWidthOption,
+  DataLocationInfo,
   FontFamilyOption,
   OpenTabState,
   ReadingTheme,
@@ -20,6 +22,27 @@ const vuetifyTheme = useTheme()
 const tabCtxMenu = ref(false)
 const tabCtxPos = ref<[number, number]>([0, 0])
 const tabCtxTarget = ref<OpenTabState | null>(null)
+const dataLocation = ref<DataLocationInfo | null>(null)
+
+onMounted(async () => {
+  try {
+    dataLocation.value = await tauriCommands.getDataLocation()
+  } catch {
+    // Ignore
+  }
+})
+
+async function pickDataFolder() {
+  const selected = await openDialog({ directory: true, multiple: false })
+  if (typeof selected !== 'string') return
+  dataLocation.value = await tauriCommands.changeDataLocation(selected)
+  ui.showToast(`Đã chuyển nơi lưu dữ liệu sang: ${dataLocation.value.currentDir}`, 'success')
+}
+
+async function resetDataFolder() {
+  dataLocation.value = await tauriCommands.changeDataLocation(null)
+  ui.showToast('Đã khôi phục nơi lưu dữ liệu mặc định', 'info')
+}
 
 function openTabContextMenu(event: MouseEvent, tab: OpenTabState) {
   tabCtxTarget.value = tab
@@ -59,6 +82,24 @@ function selectTheme(id: ReadingTheme) {
 
 function handlePrintPdf() {
   window.print()
+}
+
+async function copyRichText() {
+  const tab = ws.activeTab
+  if (!tab?.parsed) return
+  try {
+    const htmlBlob = new Blob([tab.parsed.html], { type: 'text/html' })
+    const textBlob = new Blob([tab.content], { type: 'text/plain' })
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        'text/html': htmlBlob,
+        'text/plain': textBlob,
+      }),
+    ])
+    ui.showToast('Đã copy Rich Text — dán thẳng vào Word / Google Docs!', 'success')
+  } catch (err) {
+    ui.showToast(`Copy thất bại: ${err instanceof Error ? err.message : String(err)}`, 'error')
+  }
 }
 </script>
 
@@ -243,6 +284,31 @@ function handlePrintPdf() {
             color="primary"
             @update:model-value="ui.updateSetting('showLineNumbers', Boolean($event))"
           />
+
+          <v-divider class="my-2" />
+          <div class="text-caption font-weight-bold mb-1 text-medium-emphasis">
+            DATA STORAGE (SQLITE)
+          </div>
+          <div
+            v-if="dataLocation"
+            class="text-caption text-medium-emphasis text-truncate mb-2"
+            :title="dataLocation.currentDir"
+          >
+            {{ dataLocation.currentDir }}
+          </div>
+          <div class="d-flex ga-2">
+            <v-btn size="x-small" variant="tonal" color="primary" class="flex-grow-1" @click="pickDataFolder">
+              Đổi thư mục lưu...
+            </v-btn>
+            <v-btn
+              v-if="dataLocation?.isCustom"
+              size="x-small"
+              variant="text"
+              @click="resetDataFolder"
+            >
+              Mặc định
+            </v-btn>
+          </div>
         </v-card>
       </v-menu>
 
@@ -259,7 +325,13 @@ function handlePrintPdf() {
             <v-icon size="18">mdi-export-variant</v-icon>
           </v-btn>
         </template>
-        <v-list density="compact" min-width="180">
+        <v-list density="compact" min-width="210">
+          <v-list-item @click="copyRichText">
+            <template #prepend>
+              <v-icon size="18">mdi-content-copy</v-icon>
+            </template>
+            <v-list-item-title>Copy Rich Text (Word/Docs)</v-list-item-title>
+          </v-list-item>
           <v-list-item @click="ws.exportActiveToHtml">
             <template #prepend>
               <v-icon size="18">mdi-language-html5</v-icon>
@@ -274,6 +346,17 @@ function handlePrintPdf() {
           </v-list-item>
         </v-list>
       </v-menu>
+
+      <v-btn
+        icon
+        size="small"
+        :disabled="ws.tabs.length === 0"
+        :color="ws.splitTab ? 'primary' : undefined"
+        title="Split View (Đọc song song 2 tài liệu)"
+        @click="ws.toggleSplitView"
+      >
+        <v-icon size="18">mdi-view-split-vertical</v-icon>
+      </v-btn>
 
       <v-btn
         icon
@@ -326,6 +409,15 @@ function handlePrintPdf() {
 
     <v-menu v-model="tabCtxMenu" :target="tabCtxPos" location="bottom start">
       <v-list density="compact" min-width="190">
+        <v-list-item
+          v-if="tabCtxTarget"
+          @click="ws.openInSplit(tabCtxTarget.id)"
+        >
+          <template #prepend>
+            <v-icon size="17">mdi-view-split-vertical</v-icon>
+          </template>
+          <v-list-item-title>Mở ở Split View</v-list-item-title>
+        </v-list-item>
         <v-list-item
           v-if="tabCtxTarget"
           @click="tauriCommands.showInExplorer(tabCtxTarget.filePath)"

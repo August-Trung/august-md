@@ -69,6 +69,15 @@ function handleKeydown(e: KeyboardEvent) {
   } else if (key === 'b') {
     e.preventDefault()
     ui.updateSetting('leftSidebarOpen', !ui.settings.leftSidebarOpen)
+  } else if (key === '=' || key === '+') {
+    e.preventDefault()
+    ui.updateSetting('fontSize', Math.min(22, ui.settings.fontSize + 1))
+  } else if (key === '-') {
+    e.preventDefault()
+    ui.updateSetting('fontSize', Math.max(13, ui.settings.fontSize - 1))
+  } else if (key === '0') {
+    e.preventDefault()
+    ui.updateSetting('fontSize', 16)
   } else if (key === 'tab' && ws.tabs.length > 1) {
     e.preventDefault()
     const idx = ws.tabs.findIndex((t) => t.id === ws.activeTabId)
@@ -157,8 +166,39 @@ onBeforeUnmount(() => {
     <div class="amd-workspace-shell d-flex flex-grow-1 overflow-hidden">
       <LeftSidebar v-if="ui.settings.leftSidebarOpen" class="amd-no-print" />
 
-      <main class="d-flex flex-column flex-grow-1 overflow-hidden">
-        <MarkdownViewer v-if="ws.activeTab" ref="viewerRef" />
+      <main class="d-flex flex-grow-1 overflow-hidden">
+        <template v-if="ws.activeTab">
+          <div class="amd-pane d-flex flex-column flex-grow-1 overflow-hidden">
+            <MarkdownViewer ref="viewerRef" />
+          </div>
+          <div
+            v-if="ws.splitTab"
+            class="amd-pane amd-split-pane d-flex flex-column flex-grow-1 overflow-hidden"
+          >
+            <div class="amd-split-header d-flex align-center justify-space-between px-3 py-1 amd-no-print">
+              <v-select
+                :model-value="ws.splitTabId"
+                :items="ws.tabs"
+                item-title="fileName"
+                item-value="id"
+                density="compact"
+                variant="plain"
+                hide-details
+                class="amd-split-select"
+                @update:model-value="ws.openInSplit($event)"
+              />
+              <v-btn
+                icon
+                size="x-small"
+                title="Đóng Split View"
+                @click="ws.toggleSplitView"
+              >
+                <v-icon size="15">mdi-close</v-icon>
+              </v-btn>
+            </div>
+            <MarkdownViewer :tab-override="ws.splitTab" />
+          </div>
+        </template>
         <WelcomeView v-else />
       </main>
 
@@ -204,6 +244,27 @@ onBeforeUnmount(() => {
 
 .amd-workspace-shell {
   min-height: 0;
+}
+
+.amd-pane {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.amd-split-pane {
+  border-left: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+}
+
+.amd-split-header {
+  height: 34px;
+  background: rgb(var(--v-theme-surface));
+  border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
+  flex-shrink: 0;
+}
+
+.amd-split-select {
+  max-width: 260px;
+  font-size: 12.5px;
 }
 
 .amd-drop-overlay {

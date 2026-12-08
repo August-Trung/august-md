@@ -4,7 +4,11 @@ import mermaid from 'mermaid'
 import { diffLines } from 'diff'
 import { useUiStore } from '@/stores/uiStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
-import type { ReviewTag } from '@/types/markdown'
+import type { OpenTabState, ReviewTag } from '@/types/markdown'
+
+const props = defineProps<{
+  tabOverride?: OpenTabState | null
+}>()
 
 const ui = useUiStore()
 const ws = useWorkspaceStore()
@@ -15,6 +19,7 @@ const articleEl = ref<HTMLElement | null>(null)
 const findInputRef = ref<HTMLInputElement | null>(null)
 
 const readingProgress = ref(0)
+const showBackToTop = ref(false)
 const frontmatterExpanded = ref(false)
 const findMatches = ref<HTMLElement[]>([])
 const findIndex = ref(0)
@@ -46,12 +51,92 @@ const computedDiff = computed(() => {
   return diffLines(tab.previousContent, tab.content)
 })
 
+interface SideBySideRow {
+  leftNum: number | null
+  leftText: string
+  leftType: 'same' | 'removed' | 'empty'
+  rightNum: number | null
+  rightText: string
+  rightType: 'same' | 'added' | 'empty'
+}
+
+const diffLayout = ref<'split' | 'unified'>('split')
+
+const sideBySideRows = computed<SideBySideRow[]>(() => {
+  const parts = computedDiff.value
+  if (parts.length === 0) return []
+
+  const rows: SideBySideRow[] = []
+  let leftLine = 1
+  let rightLine = 1
+
+  const splitPartLines = (val: string): string[] => {
+    const lines = val.split(/\r?\n/)
+    if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+    return lines
+  }
+
+  for (let i = 0; i < parts.length; i++) {
+    const part = parts[i]
+    if (!part.added && !part.removed) {
+      for (const line of splitPartLines(part.value)) {
+        rows.push({
+          leftNum: leftLine++,
+          leftText: line,
+          leftType: 'same',
+          rightNum: rightLine++,
+          rightText: line,
+          rightType: 'same',
+        })
+      }
+      continue
+    }
+
+    if (part.removed) {
+      const removedLines = splitPartLines(part.value)
+      const next = parts[i + 1]
+      const addedLines = next?.added ? splitPartLines(next.value) : []
+      if (next?.added) i++
+
+      const maxLen = Math.max(removedLines.length, addedLines.length)
+      for (let k = 0; k < maxLen; k++) {
+        const hasLeft = k < removedLines.length
+        const hasRight = k < addedLines.length
+        rows.push({
+          leftNum: hasLeft ? leftLine++ : null,
+          leftText: hasLeft ? removedLines[k] : '',
+          leftType: hasLeft ? 'removed' : 'empty',
+          rightNum: hasRight ? rightLine++ : null,
+          rightText: hasRight ? addedLines[k] : '',
+          rightType: hasRight ? 'added' : 'empty',
+        })
+      }
+      continue
+    }
+
+    if (part.added) {
+      for (const line of splitPartLines(part.value)) {
+        rows.push({
+          leftNum: null,
+          leftText: '',
+          leftType: 'empty',
+          rightNum: rightLine++,
+          rightText: line,
+          rightType: 'added',
+        })
+      }
+    }
+  }
+
+  return rows
+})
+
 let mermaidObserver: IntersectionObserver | null = null
 let scrollRaf = 0
 let saveScrollTimer: number | null = null
 let mermaidRenderCounter = 0
 
-const activeTab = computed(() => ws.activeTab)
+const activeTab = computed(() => props.tabOverride ?? ws.activeTab)
 
 const contentMaxWidth = computed(() => {
   switch (ui.settings.contentWidth) {
@@ -390,6 +475,16 @@ function handleArticleClick(e: MouseEvent) {
     return
   }
 
+  const copyPngBtn = target.closest('.amd-mermaid-copy-png') as HTMLElement | null
+  if (copyPngBtn) {
+    const mermaidBox = copyPngBtn.closest('.amd-mermaid')
+    const svgEl = mermaidBox?.querySelector('.amd-mermaid-canvas svg')
+    if (svgEl) {
+      copyMermaidSvgAsPng(svgEl.outerHTML)
+    }
+    return
+  }
+
   const zoomBtn = target.closest('.amd-mermaid-zoom') as HTMLElement | null
   if (zoomBtn) {
     const mermaidBox = zoomBtn.closest('.amd-mermaid')
@@ -403,14 +498,82 @@ function handleArticleClick(e: MouseEvent) {
   const anchorEl = target.closest('a') as HTMLAnchorElement | null
   if (anchorEl) {
     const href = anchorEl.getAttribute('href')
-    if (href?.startsWith('#')) {
+    if (!href) return
+    if (href.startsWith('#')) {
       e.preventDefault()
       const heading = articleEl.value?.querySelector(
         `#${CSS.escape(decodeURIComponent(href.slice(1)))}`,
       )
       heading?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      return
+    }
+    if (!/^(https?:|mailto:|data:|blob:)/i.test(href) && activeTab.value?.dirPath) {
+      const [filePart] = href.split('#')
+      if (/\.(md|markdown|mdx|mkd|mdown)$/i.test(filePart)) {
+        e.preventDefault()
+        const resolved = resolveRelativeFilePath(activeTab.value.dirPath, filePart)
+        ws.openFile(resolved)
+      }
     }
   }
+}
+
+function resolveRelativeFilePath(baseDir: string, relPath: string): string {
+  const cleanRel = decodeURIComponent(relPath.split('?')[0])
+  if (/^([a-zA-Z]:[\\/]|\/)/.test(cleanRel)) {
+    return cleanRel
+  }
+  const sep = baseDir.includes('\\') ? '\\' : '/'
+  const parts = baseDir.replace(/[\\/]+$/, '').split(/[\\/]/)
+  for (const seg of cleanRel.replace(/\\/g, '/').split('/')) {
+    if (!seg || seg === '.') continue
+    if (seg === '..') {
+      if (parts.length > 1) parts.pop()
+    } else {
+      parts.push(seg)
+    }
+  }
+  return parts.join(sep)
+}
+
+async function copyMermaidSvgAsPng(svgHtml: string) {
+  try {
+    const parser = new DOMParser()
+    const doc = parser.parseFromString(svgHtml, 'image/svg+xml')
+    const svgEl = doc.documentElement
+    const vb = svgEl.getAttribute('viewBox')?.split(/\s+/).map(Number)
+    const width = vb && vb.length === 4 ? vb[2] : Number(svgEl.getAttribute('width')) || 800
+    const height = vb && vb.length === 4 ? vb[3] : Number(svgEl.getAttribute('height')) || 500
+    const scale = 2
+    const canvas = document.createElement('canvas')
+    canvas.width = Math.ceil(width * scale)
+    canvas.height = Math.ceil(height * scale)
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    ctx.fillStyle = ui.settings.theme === 'augustDark' ? '#0F1117' : '#FFFFFF'
+    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    const blob = new Blob([svgHtml], { type: 'image/svg+xml;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const img = new Image()
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve()
+      img.onerror = () => reject(new Error('SVG render failed'))
+      img.src = url
+    })
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    URL.revokeObjectURL(url)
+    const pngBlob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'))
+    if (pngBlob) {
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob })])
+      ui.showToast('Đã copy ảnh PNG sơ đồ vào Clipboard!', 'success')
+    }
+  } catch (err) {
+    ui.showToast(`Copy PNG thất bại: ${err instanceof Error ? err.message : String(err)}`, 'error')
+  }
+}
+
+function scrollToTop() {
+  scrollContainer.value?.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
 function updateScrollSpyAndProgress() {
@@ -418,6 +581,7 @@ function updateScrollSpyAndProgress() {
   if (!container) return
 
   const maxScroll = container.scrollHeight - container.clientHeight
+  showBackToTop.value = container.scrollTop > 420
   readingProgress.value =
     maxScroll > 0 ? Math.min(100, Math.round((container.scrollTop / maxScroll) * 100)) : 0
 
@@ -759,9 +923,47 @@ onBeforeUnmount(() => {
     <!-- Diff View Mode -->
     <div
       v-else-if="activeTab?.diffMode && activeTab.previousContent !== null"
-      class="amd-scroll-canvas flex-grow-1 pa-6"
+      class="amd-scroll-canvas flex-grow-1 pa-4"
     >
-      <div class="amd-diff-container mx-auto">
+      <div class="amd-diff-toolbar d-flex align-center justify-space-between mb-3 mx-auto">
+        <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
+          So sánh thay đổi ({{ sideBySideRows.length }} dòng)
+        </span>
+        <v-btn-toggle
+          v-model="diffLayout"
+          mandatory
+          density="compact"
+          color="primary"
+        >
+          <v-btn value="split" size="x-small">2 Cột (Side-by-Side)</v-btn>
+          <v-btn value="unified" size="x-small">1 Cột (Unified)</v-btn>
+        </v-btn-toggle>
+      </div>
+
+      <!-- 2-Column Side-by-Side Diff -->
+      <div v-if="diffLayout === 'split'" class="amd-diff-split mx-auto">
+        <div class="amd-diff-split-head">
+          <div class="amd-diff-head-cell">Bản trước (Before)</div>
+          <div class="amd-diff-head-cell">Bản mới (After)</div>
+        </div>
+        <div
+          v-for="(row, idx) in sideBySideRows"
+          :key="idx"
+          class="amd-diff-split-row"
+        >
+          <div class="amd-diff-cell" :class="row.leftType">
+            <span class="amd-diff-ln">{{ row.leftNum ?? '' }}</span>
+            <pre class="amd-diff-code">{{ row.leftText || ' ' }}</pre>
+          </div>
+          <div class="amd-diff-cell" :class="row.rightType">
+            <span class="amd-diff-ln">{{ row.rightNum ?? '' }}</span>
+            <pre class="amd-diff-code">{{ row.rightText || ' ' }}</pre>
+          </div>
+        </div>
+      </div>
+
+      <!-- Unified Diff -->
+      <div v-else class="amd-diff-container mx-auto">
         <div
           v-for="(part, idx) in computedDiff"
           :key="idx"
@@ -824,6 +1026,20 @@ onBeforeUnmount(() => {
         />
       </div>
     </div>
+
+    <!-- Back to Top Floating Button -->
+    <v-btn
+      v-if="showBackToTop && !activeTab?.editMode && !activeTab?.diffMode"
+      icon
+      size="small"
+      color="primary"
+      variant="tonal"
+      class="amd-back-to-top amd-no-print"
+      title="Lên đầu trang"
+      @click="scrollToTop"
+    >
+      <v-icon size="18">mdi-arrow-up</v-icon>
+    </v-btn>
   </div>
 </template>
 
@@ -977,6 +1193,84 @@ onBeforeUnmount(() => {
   opacity: 0.82;
 }
 
+.amd-diff-toolbar {
+  max-width: 1360px;
+}
+
+.amd-diff-split {
+  max-width: 1360px;
+  border: 1px solid rgba(var(--v-border-color), 0.22);
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgb(var(--v-theme-surface));
+  font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.amd-diff-split-head {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: rgb(var(--v-theme-surface-variant));
+  border-bottom: 1px solid rgba(var(--v-border-color), 0.2);
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.amd-diff-head-cell {
+  padding: 6px 12px;
+}
+
+.amd-diff-head-cell:first-child {
+  border-right: 1px solid rgba(var(--v-border-color), 0.2);
+}
+
+.amd-diff-split-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border-bottom: 1px solid rgba(var(--v-border-color), 0.06);
+}
+
+.amd-diff-cell {
+  display: flex;
+  min-width: 0;
+}
+
+.amd-diff-cell:first-child {
+  border-right: 1px solid rgba(var(--v-border-color), 0.2);
+}
+
+.amd-diff-cell.removed {
+  background: rgba(255, 71, 87, 0.14);
+}
+
+.amd-diff-cell.added {
+  background: rgba(46, 213, 115, 0.14);
+}
+
+.amd-diff-cell.empty {
+  background: rgba(var(--v-theme-surface-variant), 0.25);
+}
+
+.amd-diff-ln {
+  width: 42px;
+  flex-shrink: 0;
+  text-align: right;
+  padding: 2px 8px;
+  opacity: 0.45;
+  user-select: none;
+  border-right: 1px solid rgba(var(--v-border-color), 0.1);
+}
+
+.amd-diff-code {
+  margin: 0;
+  padding: 2px 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  flex: 1;
+  min-width: 0;
+}
+
 .amd-review-gate {
   background: rgba(var(--v-theme-primary), 0.12);
   border-bottom: 1px solid rgba(var(--v-theme-primary), 0.35);
@@ -1013,5 +1307,13 @@ onBeforeUnmount(() => {
   font-size: 14px;
   line-height: 1.6;
   outline: none;
+}
+
+.amd-back-to-top {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  z-index: 20;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
 }
 </style>

@@ -80,6 +80,14 @@ pub struct AgentConfigStatus {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DataLocationInfo {
+    pub current_dir: String,
+    pub default_dir: String,
+    pub is_custom: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppBootstrap {
     pub settings: HashMap<String, String>,
     pub workspaces: Vec<WorkspaceRecord>,

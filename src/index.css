@@ -344,6 +344,12 @@ body,
   border-bottom: 1px solid rgba(var(--v-border-color), 0.15);
 }
 
+.amd-mermaid-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.amd-mermaid-copy-png,
 .amd-mermaid-zoom {
   border: 1px solid rgba(var(--v-border-color), 0.28);
   background: transparent;
@@ -352,6 +358,12 @@ body,
   padding: 2px 8px;
   font-size: 11.5px;
   cursor: pointer;
+}
+
+.amd-mermaid-copy-png:hover,
+.amd-mermaid-zoom:hover {
+  background: rgba(var(--v-theme-primary), 0.14);
+  border-color: rgb(var(--v-theme-primary));
 }
 
 .amd-mermaid-canvas {

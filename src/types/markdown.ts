@@ -137,6 +137,12 @@ export interface AgentConfigStatus {
   connected: boolean
 }
 
+export interface DataLocationInfo {
+  currentDir: string
+  defaultDir: string
+  isCustom: boolean
+}
+
 export interface AgentArtifactItem {
   path: string
   fileName: string

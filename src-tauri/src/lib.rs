@@ -64,10 +64,7 @@ pub fn run() {
         }))
         .manage(InitialCliFiles(Mutex::new(initial_files)))
         .setup(|app| {
-            let data_dir = app
-                .path()
-                .app_data_dir()
-                .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
+            let data_dir = db::connection::resolve_data_dir();
 
             let conn = db::connection::open_connection(&data_dir)
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
@@ -113,6 +110,8 @@ pub fn run() {
             commands::db_cmds::add_review_comment,
             commands::db_cmds::delete_review_comment,
             commands::db_cmds::clear_review_comments,
+            commands::db_cmds::get_data_location,
+            commands::db_cmds::change_data_location,
             commands::mcp_cmds::submit_review_decision,
             commands::mcp_cmds::detect_agent_configs,
             commands::mcp_cmds::install_mcp_for_agent,

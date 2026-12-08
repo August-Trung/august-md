@@ -12,38 +12,18 @@ use serde_json::{json, Value};
 use crate::db::{app_repo, connection, migrations};
 use crate::models::workspace::ReviewCommentRecord;
 
-fn resolve_data_dir() -> PathBuf {
-    #[cfg(target_os = "windows")]
-    {
-        if let Some(appdata) = std::env::var_os("APPDATA") {
-            return PathBuf::from(appdata).join("com.august.md");
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        if let Some(home) = std::env::var_os("HOME") {
-            return PathBuf::from(home)
-                .join("Library")
-                .join("Application Support")
-                .join("com.august.md");
-        }
-    }
-    if let Some(home) = std::env::var_os("HOME") {
-        return PathBuf::from(home)
-            .join(".local")
-            .join("share")
-            .join("com.august.md");
-    }
-    PathBuf::from(".").join("august_md_data")
-}
-
 fn open_db(data_dir: &PathBuf) -> Result<Connection, String> {
     let conn = connection::open_connection(data_dir).map_err(|e| e.to_string())?;
     migrations::run_migrations(&conn).map_err(|e| e.to_string())?;
     Ok(conn)
 }
 
-fn send_bridge_command(conn: &Connection, payload: &Value, launch_if_closed: bool, file_arg: Option<&str>) {
+fn send_bridge_command(
+    conn: &Connection,
+    payload: &Value,
+    launch_if_closed: bool,
+    file_arg: Option<&str>,
+) {
     if let Some(port_str) = app_repo::get_runtime_value(conn, "ipc_port") {
         if let Ok(port) = port_str.parse::<u16>() {
             if let Ok(mut stream) = TcpStream::connect(("127.0.0.1", port)) {
@@ -63,7 +43,6 @@ fn send_bridge_command(conn: &Connection, payload: &Value, launch_if_closed: boo
                 cmd.arg(p);
             }
             let _ = cmd.spawn();
-            // Wait briefly for GUI bridge to bind and then deliver command
             for _ in 0..25 {
                 thread::sleep(Duration::from_millis(200));
                 if let Some(port_str) = app_repo::get_runtime_value(conn, "ipc_port") {
@@ -101,10 +80,11 @@ fn materialize_markdown_arg(
             }
             fs::write(&abs, content.as_bytes()).map_err(|e| e.to_string())?;
         }
+        let file_buf = PathBuf::from(&abs);
         let title = title_opt
             .map(ToString::to_string)
             .unwrap_or_else(|| {
-                PathBuf::from(&abs)
+                file_buf
                     .file_name()
                     .and_then(|n| n.to_str())
                     .unwrap_or("Markdown Document")
@@ -161,80 +141,42 @@ fn tools_schema() -> Value {
     json!({
         "tools": [
             {
-                "name": "open_markdown",
-                "description": "Open a Markdown file (or raw Markdown content) in the August Md desktop viewer for the user to read cleanly.",
+                "name": "present_markdown",
+                "description": "Open a Markdown file or raw Markdown content in August Md. Use mode='read' to display reports/diagrams, mode='review' to wait for user Approve/Feedback, or mode='diff' to highlight changes.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "path": { "type": "string", "description": "Absolute path to the .md file" },
                         "content": { "type": "string", "description": "Raw Markdown content (optional if path is provided)" },
-                        "title": { "type": "string", "description": "Document title when passing raw content" },
-                        "focus": { "type": "boolean", "description": "Focus the August Md window (default true)" }
+                        "title": { "type": "string", "description": "Document or review title" },
+                        "mode": {
+                            "type": "string",
+                            "enum": ["read", "review", "diff"],
+                            "description": "Display mode: 'read' (default), 'review' (waits for user approval/notes), or 'diff'"
+                        },
+                        "before_content": { "type": "string", "description": "Optional previous content when mode='diff'" },
+                        "timeout_seconds": { "type": "integer", "description": "Max seconds to wait when mode='review' (default 180)" }
                     }
                 }
             },
             {
-                "name": "review_plan",
-                "description": "Open a Markdown plan or spec in August Md and wait for the user to Approve or Request Changes with inline review notes.",
+                "name": "get_user_feedback",
+                "description": "Get the active document in August Md, all inline review notes for a file, or the status of a review session.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
-                        "path": { "type": "string", "description": "Absolute path to the plan/spec .md file" },
-                        "content": { "type": "string", "description": "Raw Markdown content (optional if path is provided)" },
-                        "title": { "type": "string", "description": "Title shown in the review banner" },
-                        "timeout_seconds": { "type": "integer", "description": "Max seconds to wait for review (default 180)" }
+                        "path": { "type": "string", "description": "Optional .md file path (defaults to the active tab in August Md)" },
+                        "review_id": { "type": "string", "description": "Optional review_id from present_markdown(mode='review')" }
                     }
                 }
             },
             {
-                "name": "get_review_status",
-                "description": "Check the current status and comments of a previously started review_plan session (useful if review_plan timed out).",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "review_id": { "type": "string", "description": "Review session ID returned by review_plan" }
-                    },
-                    "required": ["review_id"]
-                }
-            },
-            {
-                "name": "get_active_document",
-                "description": "Get the currently active Markdown document path, open tabs, and review note count in August Md.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {}
-                }
-            },
-            {
-                "name": "get_review_notes",
-                "description": "Read all inline review notes/comments that the user added to a Markdown file in August Md.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "path": { "type": "string", "description": "Absolute path to the .md file" }
-                    },
-                    "required": ["path"]
-                }
-            },
-            {
-                "name": "clear_review_notes",
+                "name": "clear_feedback",
                 "description": "Clear resolved inline review notes for a Markdown file after addressing them.",
                 "inputSchema": {
                     "type": "object",
                     "properties": {
                         "path": { "type": "string", "description": "Absolute path to the .md file" }
-                    },
-                    "required": ["path"]
-                }
-            },
-            {
-                "name": "show_diff",
-                "description": "Open Diff View in August Md for a Markdown file so the user can inspect recent edits.",
-                "inputSchema": {
-                    "type": "object",
-                    "properties": {
-                        "path": { "type": "string", "description": "Absolute path to the .md file" },
-                        "before_content": { "type": "string", "description": "Optional previous Markdown content to diff against" }
                     },
                     "required": ["path"]
                 }
@@ -247,135 +189,138 @@ fn handle_tool_call(data_dir: &PathBuf, name: &str, args: &Value) -> Result<Valu
     let conn = open_db(data_dir)?;
 
     match name {
-        "open_markdown" => {
+        "present_markdown" => {
+            let mode = args.get("mode").and_then(Value::as_str).unwrap_or("read");
             let (path, title) = materialize_markdown_arg(
                 data_dir,
                 args.get("path").and_then(Value::as_str),
                 args.get("content").and_then(Value::as_str),
                 args.get("title").and_then(Value::as_str),
             )?;
-            let focus = args.get("focus").and_then(Value::as_bool).unwrap_or(true);
-            send_bridge_command(
-                &conn,
-                &json!({ "cmd": "open", "path": path, "focus": focus }),
-                true,
-                Some(&path),
-            );
-            Ok(json!({ "opened": true, "path": path, "title": title }))
-        }
-        "review_plan" => {
-            let (path, title) = materialize_markdown_arg(
-                data_dir,
-                args.get("path").and_then(Value::as_str),
-                args.get("content").and_then(Value::as_str),
-                args.get("title").and_then(Value::as_str),
-            )?;
-            let timeout_secs = args
-                .get("timeout_seconds")
-                .and_then(Value::as_u64)
-                .unwrap_or(180)
-                .clamp(10, 600);
 
-            let session = app_repo::create_review_session(&conn, &path, &title)
-                .map_err(|e| e.to_string())?;
-
-            send_bridge_command(
-                &conn,
-                &json!({
-                    "cmd": "review",
-                    "reviewId": session.id,
-                    "path": path,
-                    "title": title,
-                }),
-                true,
-                Some(&path),
-            );
-
-            let deadline = Instant::now() + Duration::from_secs(timeout_secs);
-            while Instant::now() < deadline {
-                if let Some(current) =
-                    app_repo::get_review_session(&conn, &session.id).map_err(|e| e.to_string())?
-                {
-                    if current.status != "pending" {
-                        let comments = app_repo::list_review_comments(&conn, &path)
-                            .map_err(|e| e.to_string())?;
-                        let formatted = format_comments_prompt(&path, &comments);
-                        return Ok(json!({
-                            "reviewId": current.id,
-                            "status": current.status,
-                            "path": path,
-                            "summaryNote": current.summary_note,
-                            "userEdited": current.user_edited,
-                            "comments": comments,
-                            "formattedPrompt": formatted,
-                        }));
-                    }
-                }
-                thread::sleep(Duration::from_millis(350));
+            if mode == "diff" {
+                let before_content = args.get("before_content").and_then(Value::as_str);
+                send_bridge_command(
+                    &conn,
+                    &json!({ "cmd": "diff", "path": path, "beforeContent": before_content }),
+                    true,
+                    Some(&path),
+                );
+                return Ok(json!({ "opened": true, "mode": "diff", "path": path }));
             }
 
-            let comments =
-                app_repo::list_review_comments(&conn, &path).map_err(|e| e.to_string())?;
-            Ok(json!({
-                "reviewId": session.id,
-                "status": "timeout_pending",
-                "path": path,
-                "message": "User has not finished reviewing yet. Call get_review_status with this reviewId to check again.",
-                "comments": comments,
-            }))
+            if mode == "review" {
+                let timeout_secs = args
+                    .get("timeout_seconds")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(180)
+                    .clamp(10, 600);
+
+                let session = app_repo::create_review_session(&conn, &path, &title)
+                    .map_err(|e| e.to_string())?;
+
+                send_bridge_command(
+                    &conn,
+                    &json!({
+                        "cmd": "review",
+                        "reviewId": session.id,
+                        "path": path,
+                        "title": title,
+                    }),
+                    true,
+                    Some(&path),
+                );
+
+                let deadline = Instant::now() + Duration::from_secs(timeout_secs);
+                while Instant::now() < deadline {
+                    if let Some(current) = app_repo::get_review_session(&conn, &session.id)
+                        .map_err(|e| e.to_string())?
+                    {
+                        if current.status != "pending" {
+                            let comments = app_repo::list_review_comments(&conn, &path)
+                                .map_err(|e| e.to_string())?;
+                            let formatted = format_comments_prompt(&path, &comments);
+                            return Ok(json!({
+                                "reviewId": current.id,
+                                "status": current.status,
+                                "path": path,
+                                "summaryNote": current.summary_note,
+                                "userEdited": current.user_edited,
+                                "comments": comments,
+                                "formattedPrompt": formatted,
+                            }));
+                        }
+                    }
+                    thread::sleep(Duration::from_millis(350));
+                }
+
+                let comments =
+                    app_repo::list_review_comments(&conn, &path).map_err(|e| e.to_string())?;
+                return Ok(json!({
+                    "reviewId": session.id,
+                    "status": "timeout_pending",
+                    "path": path,
+                    "message": "User is still reviewing. Call get_user_feedback with this reviewId to check again.",
+                    "comments": comments,
+                }));
+            }
+
+            send_bridge_command(
+                &conn,
+                &json!({ "cmd": "open", "path": path, "focus": true }),
+                true,
+                Some(&path),
+            );
+            Ok(json!({ "opened": true, "mode": "read", "path": path, "title": title }))
         }
-        "get_review_status" => {
-            let review_id = args
-                .get("review_id")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Missing review_id".to_string())?;
-            let current = app_repo::get_review_session(&conn, review_id)
-                .map_err(|e| e.to_string())?
-                .ok_or_else(|| format!("Review session not found: {}", review_id))?;
-            let comments = app_repo::list_review_comments(&conn, &current.file_path)
-                .map_err(|e| e.to_string())?;
-            let formatted = format_comments_prompt(&current.file_path, &comments);
-            Ok(json!({
-                "reviewId": current.id,
-                "status": current.status,
-                "path": current.file_path,
-                "summaryNote": current.summary_note,
-                "userEdited": current.user_edited,
-                "comments": comments,
-                "formattedPrompt": formatted,
-            }))
-        }
-        "get_active_document" => {
-            let active_path = app_repo::get_runtime_value(&conn, "active_tab_path");
-            let tabs = app_repo::list_open_tabs(&conn).map_err(|e| e.to_string())?;
-            let note_count = if let Some(ref p) = active_path {
-                app_repo::list_review_comments(&conn, p)
-                    .map(|c| c.len())
-                    .unwrap_or(0)
-            } else {
-                0
-            };
-            Ok(json!({
-                "activePath": active_path,
-                "reviewNotesCount": note_count,
-                "openTabs": tabs.into_iter().map(|t| t.file_path).collect::<Vec<_>>(),
-            }))
-        }
-        "get_review_notes" => {
-            let path = args
+        "get_user_feedback" => {
+            if let Some(review_id) = args.get("review_id").and_then(Value::as_str) {
+                let current = app_repo::get_review_session(&conn, review_id)
+                    .map_err(|e| e.to_string())?
+                    .ok_or_else(|| format!("Review session not found: {}", review_id))?;
+                let comments = app_repo::list_review_comments(&conn, &current.file_path)
+                    .map_err(|e| e.to_string())?;
+                let formatted = format_comments_prompt(&current.file_path, &comments);
+                return Ok(json!({
+                    "reviewId": current.id,
+                    "status": current.status,
+                    "path": current.file_path,
+                    "summaryNote": current.summary_note,
+                    "userEdited": current.user_edited,
+                    "comments": comments,
+                    "formattedPrompt": formatted,
+                }));
+            }
+
+            let active_path = app_repo::get_runtime_value(&conn, "active_tab_path")
+                .filter(|s| !s.is_empty());
+            let target_path = args
                 .get("path")
                 .and_then(Value::as_str)
-                .ok_or_else(|| "Missing path".to_string())?;
-            let comments = app_repo::list_review_comments(&conn, path).map_err(|e| e.to_string())?;
-            let formatted = format_comments_prompt(path, &comments);
+                .map(ToString::to_string)
+                .or_else(|| active_path.clone());
+
+            let comments = if let Some(ref p) = target_path {
+                app_repo::list_review_comments(&conn, p).map_err(|e| e.to_string())?
+            } else {
+                Vec::new()
+            };
+            let formatted = target_path
+                .as_deref()
+                .map(|p| format_comments_prompt(p, &comments))
+                .unwrap_or_default();
+            let tabs = app_repo::list_open_tabs(&conn).map_err(|e| e.to_string())?;
+
             Ok(json!({
-                "path": path,
+                "activePath": active_path,
+                "targetPath": target_path,
                 "count": comments.len(),
                 "comments": comments,
                 "formattedPrompt": formatted,
+                "openTabs": tabs.into_iter().map(|t| t.file_path).collect::<Vec<_>>(),
             }))
         }
-        "clear_review_notes" => {
+        "clear_feedback" => {
             let path = args
                 .get("path")
                 .and_then(Value::as_str)
@@ -383,26 +328,12 @@ fn handle_tool_call(data_dir: &PathBuf, name: &str, args: &Value) -> Result<Valu
             app_repo::clear_review_comments(&conn, path).map_err(|e| e.to_string())?;
             Ok(json!({ "cleared": true, "path": path }))
         }
-        "show_diff" => {
-            let path = args
-                .get("path")
-                .and_then(Value::as_str)
-                .ok_or_else(|| "Missing path".to_string())?;
-            let before_content = args.get("before_content").and_then(Value::as_str);
-            send_bridge_command(
-                &conn,
-                &json!({ "cmd": "diff", "path": path, "beforeContent": before_content }),
-                true,
-                Some(path),
-            );
-            Ok(json!({ "diffOpened": true, "path": path }))
-        }
         _ => Err(format!("Unknown tool: {}", name)),
     }
 }
 
 pub fn run_mcp_stdio() {
-    let data_dir = resolve_data_dir();
+    let data_dir = connection::resolve_data_dir();
     let stdin = io::stdin();
     let mut stdout = io::stdout();
 
@@ -421,7 +352,6 @@ pub fn run_mcp_stdio() {
         let id = req.get("id").cloned();
         let method = req.get("method").and_then(Value::as_str).unwrap_or("");
 
-        // Notifications have no id and expect no response
         if id.is_none() {
             continue;
         }

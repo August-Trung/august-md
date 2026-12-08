@@ -2,10 +2,11 @@ use std::sync::Mutex;
 
 use tauri::State;
 
-use crate::db::app_repo;
+use crate::db::{app_repo, connection, migrations};
 use crate::error::{AppError, AppResult};
 use crate::models::workspace::{
-    AppBootstrap, OpenTabInput, RecentFileRecord, ReviewCommentRecord, WorkspaceRecord,
+    AppBootstrap, DataLocationInfo, OpenTabInput, RecentFileRecord, ReviewCommentRecord,
+    WorkspaceRecord,
 };
 use crate::state::AppState;
 
@@ -199,4 +200,44 @@ pub fn clear_review_comments(state: State<'_, AppState>, file_path: String) -> A
         .lock()
         .map_err(|e| AppError::Internal(e.to_string()))?;
     app_repo::clear_review_comments(&conn, &file_path)
+}
+
+#[tauri::command]
+pub fn get_data_location() -> DataLocationInfo {
+    let current = connection::resolve_data_dir();
+    let default_dir = connection::get_default_data_dir();
+    DataLocationInfo {
+        is_custom: current != default_dir,
+        current_dir: current.to_string_lossy().to_string(),
+        default_dir: default_dir.to_string_lossy().to_string(),
+    }
+}
+
+#[tauri::command]
+pub fn change_data_location(
+    state: State<'_, AppState>,
+    new_dir: Option<String>,
+) -> AppResult<DataLocationInfo> {
+    let old_dir = connection::resolve_data_dir();
+    let target_dir = connection::set_custom_data_dir(new_dir.as_deref())?;
+
+    if old_dir != target_dir {
+        let mut conn = state
+            .db
+            .lock()
+            .map_err(|e| AppError::Internal(e.to_string()))?;
+        let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
+
+        let old_db = old_dir.join("august_md.db");
+        let new_db = target_dir.join("august_md.db");
+        if old_db.exists() && !new_db.exists() {
+            std::fs::copy(&old_db, &new_db)?;
+        }
+
+        let new_conn = connection::open_connection(&target_dir)?;
+        migrations::run_migrations(&new_conn)?;
+        *conn = new_conn;
+    }
+
+    Ok(get_data_location())
 }

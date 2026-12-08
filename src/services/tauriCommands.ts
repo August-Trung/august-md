@@ -3,6 +3,7 @@ import type {
   AgentArtifactItem,
   AgentConfigStatus,
   AppBootstrap,
+  DataLocationInfo,
   MarkdownFilePayload,
   OpenTabInput,
   RecentFileRecord,
@@ -141,5 +142,13 @@ export const tauriCommands = {
 
   installMcpForAgent(agentId: string): Promise<string> {
     return invoke('install_mcp_for_agent', { agentId })
+  },
+
+  getDataLocation(): Promise<DataLocationInfo> {
+    return invoke('get_data_location')
+  },
+
+  changeDataLocation(newDir: string | null): Promise<DataLocationInfo> {
+    return invoke('change_data_location', { newDir })
   },
 }

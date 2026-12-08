@@ -34,6 +34,7 @@ function generateTabId(): string {
 export const useWorkspaceStore = defineStore('workspace', () => {
   const tabs = ref<OpenTabState[]>([])
   const activeTabId = ref<string | null>(null)
+  const splitTabId = ref<string | null>(null)
 
   const openWorkspaces = ref<OpenWorkspaceFolder[]>([])
   const treeFilter = ref('')
@@ -56,6 +57,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   const activeTab = computed(
     () => tabs.value.find((t) => t.id === activeTabId.value) ?? null,
+  )
+
+  const splitTab = computed(
+    () => tabs.value.find((t) => t.id === splitTabId.value) ?? null,
   )
 
   const allWorkspaceFilePaths = computed(() => {
@@ -191,6 +196,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
 
     tabs.value.splice(idx, 1)
+    if (splitTabId.value === tabId) {
+      splitTabId.value = null
+    }
     if (activeTabId.value === tabId) {
       const next = tabs.value[idx] ?? tabs.value[idx - 1] ?? null
       activeTabId.value = next?.id ?? null
@@ -545,23 +553,40 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   async function saveQuickEdit(tab: OpenTabState, nextContent: string): Promise<void> {
-    await tauriCommands.saveMarkdownFile(tab.filePath, nextContent)
-    if (nextContent !== tab.content) {
+    const usesCrlf = tab.content.includes('\r\n')
+    const normalized = nextContent.replace(/\r\n/g, '\n')
+    const finalContent = usesCrlf ? normalized.replace(/\n/g, '\r\n') : normalized
+
+    await tauriCommands.saveMarkdownFile(tab.filePath, finalContent)
+    if (finalContent !== tab.content) {
       tab.previousContent = tab.content
       tab.userEdited = true
     }
-    tab.content = nextContent
-    tab.lineCount = nextContent.split(/\r?\n/).length
+    tab.content = finalContent
+    tab.lineCount = finalContent.split(/\r?\n/).length
     tab.parsed = parseMarkdownDocument(
-      nextContent,
+      finalContent,
       tab.dirPath,
       tab.fileName,
-      new Blob([nextContent]).size,
+      new Blob([finalContent]).size,
       new Date().toISOString(),
       tab.lineCount,
     )
     tab.editMode = false
     useUiStore().showToast('Đã lưu thay đổi vào file', 'success')
+  }
+
+  function toggleSplitView(): void {
+    if (splitTabId.value) {
+      splitTabId.value = null
+      return
+    }
+    const other = tabs.value.find((t) => t.id !== activeTabId.value) ?? activeTab.value
+    splitTabId.value = other?.id ?? null
+  }
+
+  function openInSplit(tabId: string): void {
+    splitTabId.value = tabId
   }
 
   async function submitReviewDecision(
@@ -588,6 +613,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     tabs,
     activeTabId,
     activeTab,
+    splitTabId,
+    splitTab,
     openWorkspaces,
     treeFilter,
     workspaces,
@@ -627,5 +654,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     openDiffForPath,
     saveQuickEdit,
     submitReviewDecision,
+    toggleSplitView,
+    openInSplit,
   }
 })
