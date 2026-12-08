@@ -55,7 +55,7 @@ pub fn detect_agent_configs() -> Vec<AgentConfigStatus> {
         return Vec::new();
     };
 
-    let antigravity = home.join(".gemini").join("antigravity").join("mcp_config.json");
+    let antigravity = home.join(".gemini").join("config").join("mcp_config.json");
     let claude = home.join(".claude.json");
     let cursor = home.join(".cursor").join("mcp.json");
     let codex = home.join(".codex").join("config.toml");
@@ -119,7 +119,7 @@ pub fn install_mcp_for_agent(agent_id: String) -> AppResult<String> {
     }
 
     let target_path = match agent_id.as_str() {
-        "antigravity" => home.join(".gemini").join("antigravity").join("mcp_config.json"),
+        "antigravity" => home.join(".gemini").join("config").join("mcp_config.json"),
         "claude" => home.join(".claude.json"),
         "cursor" => home.join(".cursor").join("mcp.json"),
         _ => return Err(AppError::InvalidPath(format!("Unsupported agent: {}", agent_id))),
