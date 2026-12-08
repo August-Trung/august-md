@@ -271,7 +271,11 @@ function handleArticleMouseUp() {
     return
   }
 
-  const rect = range.getBoundingClientRect()
+  let rect = range.getBoundingClientRect()
+  if (rect.width === 0 && rect.height === 0) {
+    const firstRect = range.getClientRects()[0]
+    if (firstRect) rect = firstRect
+  }
   const wrapRect = viewerWrapperRef.value.getBoundingClientRect()
   const popupWidth = composerExpanded.value ? 340 : 148
   const x = Math.max(
@@ -778,6 +782,7 @@ onBeforeUnmount(() => {
       ref="scrollContainer"
       class="amd-scroll-canvas flex-grow-1"
       @scroll.passive="onScroll"
+      @mouseup="handleArticleMouseUp"
     >
       <div class="amd-reader-column mx-auto px-6 py-8" :style="readerStyle">
         <!-- YAML Frontmatter Card -->
@@ -815,7 +820,6 @@ onBeforeUnmount(() => {
           class="amd-markdown-body"
           :class="{ 'amd-show-lines': ui.settings.showLineNumbers }"
           @click="handleArticleClick"
-          @mouseup="handleArticleMouseUp"
           v-html="activeTab.parsed.html"
         />
       </div>
