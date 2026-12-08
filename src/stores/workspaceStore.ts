@@ -4,6 +4,7 @@ import { open as openDialog, save as saveDialog } from '@tauri-apps/plugin-dialo
 import { tauriCommands } from '@/services/tauriCommands'
 import {
   buildStandaloneHtml,
+  DEMO_MARKDOWN_CONTENT,
   parseMarkdownDocument,
 } from '@/services/markdownEngine'
 import { useUiStore } from '@/stores/uiStore'
@@ -120,6 +121,15 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         payload.modifiedAt,
         payload.lineCount,
       )
+      const uiStore = useUiStore()
+      if (
+        uiStore.settings.securityGuard &&
+        tab.parsed.securityFindings.length > 0 &&
+        !tab.trustUnsafeHtml &&
+        !tab.securityDismissed
+      ) {
+        uiStore.securityWarningVisible = true
+      }
       const rec = await tauriCommands.recordRecentFile(
         tab.filePath,
         tab.parsed.title,
@@ -158,6 +168,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       diffMode: false,
       editMode: false,
       userEdited: false,
+      trustUnsafeHtml: false,
+      securityDismissed: false,
       pendingReviewId: null,
       pendingReviewTitle: null,
       parsed: null,
@@ -359,7 +371,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     const html = buildStandaloneHtml(
       tab.parsed.title,
       tab.parsed.html,
-      uiStore.settings.theme,
+      uiStore.resolvedTheme,
     )
     await tauriCommands.exportHtmlFile(dest, html)
     uiStore.showToast('Đã xuất file HTML thành công', 'success')
@@ -409,6 +421,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
             diffMode: false,
             editMode: false,
             userEdited: false,
+            trustUnsafeHtml: false,
+            securityDismissed: false,
             pendingReviewId: null,
             pendingReviewTitle: null,
             parsed: null,
@@ -589,6 +603,65 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     splitTabId.value = tabId
   }
 
+  async function closeOtherTabs(keepTabId: string): Promise<void> {
+    const kept = tabs.value.find((t) => t.id === keepTabId)
+    if (!kept) return
+    tabs.value = [kept]
+    activeTabId.value = kept.id
+    if (splitTabId.value && splitTabId.value !== keepTabId) {
+      splitTabId.value = null
+    }
+    await syncTabsToDb()
+  }
+
+  async function closeAllTabs(): Promise<void> {
+    tabs.value = []
+    activeTabId.value = null
+    splitTabId.value = null
+    await syncTabsToDb()
+  }
+
+  function openDemoDocument(): void {
+    const existing = tabs.value.find((t) => t.filePath === 'demo://August_Md_Demo.md')
+    if (existing) {
+      activeTabId.value = existing.id
+      return
+    }
+    const lineCount = DEMO_MARKDOWN_CONTENT.split('\n').length
+    const demoTab = reactive<OpenTabState>({
+      id: generateTabId(),
+      filePath: 'demo://August_Md_Demo.md',
+      fileName: 'August_Md_Demo.md',
+      dirPath: '',
+      content: DEMO_MARKDOWN_CONTENT,
+      previousContent: null,
+      hasUnseenDiff: false,
+      diffMode: false,
+      editMode: false,
+      userEdited: false,
+      trustUnsafeHtml: false,
+      securityDismissed: false,
+      pendingReviewId: null,
+      pendingReviewTitle: null,
+      parsed: parseMarkdownDocument(
+        DEMO_MARKDOWN_CONTENT,
+        '',
+        'August_Md_Demo.md',
+        DEMO_MARKDOWN_CONTENT.length,
+        new Date().toISOString(),
+        lineCount,
+      ),
+      scrollY: 0,
+      loading: false,
+      error: null,
+      modifiedAt: new Date().toISOString(),
+      sizeBytes: DEMO_MARKDOWN_CONTENT.length,
+      lineCount,
+    })
+    tabs.value.push(demoTab)
+    activeTabId.value = demoTab.id
+  }
+
   async function submitReviewDecision(
     tab: OpenTabState,
     status: 'approved' | 'changes_requested',
@@ -656,5 +729,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     submitReviewDecision,
     toggleSplitView,
     openInSplit,
+    closeOtherTabs,
+    closeAllTabs,
+    openDemoDocument,
   }
 })

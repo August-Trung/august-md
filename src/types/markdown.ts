@@ -1,8 +1,10 @@
-export type ReadingTheme = 'augustDark' | 'augustLight' | 'githubLight' | 'sepia'
+export type ReadingTheme = 'system' | 'augustDark' | 'augustLight' | 'githubLight' | 'sepia'
+export type ResolvedTheme = 'augustDark' | 'augustLight' | 'githubLight' | 'sepia'
 export type FontFamilyOption = 'sans' | 'serif' | 'mono'
 export type ContentWidthOption = 'narrow' | 'medium' | 'wide' | 'full'
 
 export interface ReaderSettings {
+  language: 'vi' | 'en'
   theme: ReadingTheme
   fontFamily: FontFamilyOption
   fontSize: number
@@ -12,6 +14,8 @@ export interface ReaderSettings {
   showLineNumbers: boolean
   leftSidebarOpen: boolean
   rightSidebarOpen: boolean
+  securityGuard: boolean
+  accentInsensitiveSearch: boolean
 }
 
 export interface MarkdownFilePayload {
@@ -99,8 +103,16 @@ export interface DocumentStats {
   modifiedAt: string
 }
 
+export interface SecurityFinding {
+  kind: string
+  reason: string
+  snippet: string
+}
+
 export interface ParsedMarkdownResult {
   html: string
+  rawHtml: string
+  securityFindings: SecurityFinding[]
   toc: TocItem[]
   frontmatter: Record<string, unknown> | null
   title: string
@@ -118,6 +130,8 @@ export interface OpenTabState {
   diffMode: boolean
   editMode: boolean
   userEdited: boolean
+  trustUnsafeHtml: boolean
+  securityDismissed: boolean
   pendingReviewId: string | null
   pendingReviewTitle: string | null
   parsed: ParsedMarkdownResult | null

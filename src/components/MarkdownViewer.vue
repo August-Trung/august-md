@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import mermaid from 'mermaid'
 import { diffLines } from 'diff'
+import { stripVietnameseAccents } from '@/services/markdownEngine'
 import { useUiStore } from '@/stores/uiStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 import type { OpenTabState, ReviewTag } from '@/types/markdown'
@@ -138,6 +139,15 @@ let mermaidRenderCounter = 0
 
 const activeTab = computed(() => props.tabOverride ?? ws.activeTab)
 
+const renderedHtml = computed(() => {
+  const tab = activeTab.value
+  if (!tab?.parsed) return ''
+  if (tab.trustUnsafeHtml || !ui.settings.securityGuard) {
+    return tab.parsed.rawHtml
+  }
+  return tab.parsed.html
+})
+
 const contentMaxWidth = computed(() => {
   switch (ui.settings.contentWidth) {
     case 'narrow':
@@ -243,10 +253,11 @@ function clearFindHighlights() {
 
 function runFindInFile() {
   clearFindHighlights()
-  const q = ui.findQuery.trim()
-  if (!q || !articleEl.value) return
+  const qRaw = ui.findQuery.trim()
+  if (!qRaw || !articleEl.value) return
 
-  const qLower = q.toLowerCase()
+  const ignoreAccents = ui.settings.accentInsensitiveSearch
+  const qNorm = (ignoreAccents ? stripVietnameseAccents(qRaw) : qRaw).toLowerCase()
   const walker = document.createTreeWalker(articleEl.value, NodeFilter.SHOW_TEXT)
   const textNodes: Text[] = []
   let node: Node | null = walker.nextNode()
@@ -256,10 +267,13 @@ function runFindInFile() {
       parentEl &&
       !parentEl.closest('.amd-mermaid') &&
       !parentEl.closest('.katex') &&
-      node.nodeValue &&
-      node.nodeValue.toLowerCase().includes(qLower)
+      !parentEl.closest('.amd-h-toggle') &&
+      node.nodeValue
     ) {
-      textNodes.push(node as Text)
+      const hay = (ignoreAccents ? stripVietnameseAccents(node.nodeValue) : node.nodeValue).toLowerCase()
+      if (hay.includes(qNorm)) {
+        textNodes.push(node as Text)
+      }
     }
     node = walker.nextNode()
   }
@@ -267,9 +281,9 @@ function runFindInFile() {
   const hits: HTMLElement[] = []
   for (const textNode of textNodes) {
     const text = textNode.nodeValue ?? ''
-    const lower = text.toLowerCase()
+    const hay = (ignoreAccents ? stripVietnameseAccents(text) : text).toLowerCase()
     let startIdx = 0
-    let idx = lower.indexOf(qLower, startIdx)
+    let idx = hay.indexOf(qNorm, startIdx)
     if (idx === -1) continue
 
     const frag = document.createDocumentFragment()
@@ -279,11 +293,11 @@ function runFindInFile() {
       }
       const mark = document.createElement('mark')
       mark.className = 'amd-find-hit'
-      mark.textContent = text.slice(idx, idx + q.length)
+      mark.textContent = text.slice(idx, idx + qRaw.length)
       frag.appendChild(mark)
       hits.push(mark)
-      startIdx = idx + q.length
-      idx = lower.indexOf(qLower, startIdx)
+      startIdx = idx + qRaw.length
+      idx = hay.indexOf(qNorm, startIdx)
     }
     if (startIdx < text.length) {
       frag.appendChild(document.createTextNode(text.slice(startIdx)))
@@ -495,6 +509,39 @@ function handleArticleClick(e: MouseEvent) {
     return
   }
 
+  const tableCopyBtn = target.closest('.amd-table-copy-btn') as HTMLElement | null
+  if (tableCopyBtn) {
+    const tableEl = tableCopyBtn.closest('.amd-table-wrap')?.querySelector('table')
+    if (tableEl) {
+      copyTableData(tableEl as HTMLTableElement, tableCopyBtn)
+    }
+    return
+  }
+
+  const tableExpandBtn = target.closest('.amd-table-expand-btn') as HTMLElement | null
+  if (tableExpandBtn) {
+    const tableEl = tableExpandBtn.closest('.amd-table-wrap')?.querySelector('table')
+    if (tableEl) {
+      ui.expandedTableHtml = tableEl.outerHTML
+    }
+    return
+  }
+
+  const hToggleBtn = target.closest('.amd-h-toggle') as HTMLElement | null
+  if (hToggleBtn) {
+    const heading = hToggleBtn.closest('h1, h2, h3') as HTMLElement | null
+    if (heading) {
+      toggleHeadingCollapse(heading, hToggleBtn)
+    }
+    return
+  }
+
+  const imgEl = target.closest('img') as HTMLImageElement | null
+  if (imgEl?.src) {
+    ui.imageModalSrc = imgEl.src
+    return
+  }
+
   const anchorEl = target.closest('a') as HTMLAnchorElement | null
   if (anchorEl) {
     const href = anchorEl.getAttribute('href')
@@ -576,6 +623,61 @@ function scrollToTop() {
   scrollContainer.value?.scrollTo({ top: 0, behavior: 'smooth' })
 }
 
+async function copyTableData(tableEl: HTMLTableElement, btn: HTMLElement) {
+  const rows = Array.from(tableEl.querySelectorAll('tr')).map((tr) =>
+    Array.from(tr.querySelectorAll('th, td'))
+      .map((cell) => cell.textContent?.trim().replace(/\s+/g, ' ') ?? '')
+      .join('\t'),
+  )
+  const tsv = rows.join('\n')
+  try {
+    await navigator.clipboard.write([
+      new ClipboardItem({
+        'text/html': new Blob([tableEl.outerHTML], { type: 'text/html' }),
+        'text/plain': new Blob([tsv], { type: 'text/plain' }),
+      }),
+    ])
+    const orig = btn.textContent
+    btn.textContent = 'Copied!'
+    setTimeout(() => {
+      btn.textContent = orig
+    }, 1400)
+  } catch {
+    await navigator.clipboard.writeText(tsv)
+  }
+}
+
+function setupHeadingCollapsers() {
+  if (!articleEl.value) return
+  const headings = articleEl.value.querySelectorAll<HTMLElement>('h1, h2, h3')
+  headings.forEach((h) => {
+    if (h.querySelector('.amd-h-toggle')) return
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'amd-h-toggle amd-no-print'
+    btn.textContent = '▾'
+    btn.title = 'Thu gọn / Mở rộng mục'
+    h.prepend(btn)
+  })
+}
+
+function toggleHeadingCollapse(heading: HTMLElement, btn: HTMLElement) {
+  const level = Number(heading.tagName.slice(1))
+  const collapsed = !heading.classList.contains('amd-collapsed')
+  heading.classList.toggle('amd-collapsed', collapsed)
+  btn.textContent = collapsed ? '▸' : '▾'
+
+  let sib = heading.nextElementSibling as HTMLElement | null
+  while (sib) {
+    if (/^H[1-6]$/.test(sib.tagName)) {
+      const sibLevel = Number(sib.tagName.slice(1))
+      if (sibLevel <= level) break
+    }
+    sib.classList.toggle('amd-section-hidden', collapsed)
+    sib = sib.nextElementSibling as HTMLElement | null
+  }
+}
+
 function updateScrollSpyAndProgress() {
   const container = scrollContainer.value
   if (!container) return
@@ -638,13 +740,14 @@ function scrollToHeading(id: string) {
 defineExpose({ scrollToHeading })
 
 watch(
-  () => [activeTab.value?.id, activeTab.value?.parsed?.html],
+  () => [activeTab.value?.id, renderedHtml.value],
   async () => {
     await nextTick()
     if (scrollContainer.value && activeTab.value) {
       scrollContainer.value.scrollTop = activeTab.value.scrollY || 0
     }
     setupMermaidObserver()
+    setupHeadingCollapsers()
     if (ui.findOpen && ui.findQuery) {
       runFindInFile()
     }
@@ -654,7 +757,7 @@ watch(
 )
 
 watch(
-  () => ui.settings.theme,
+  () => ui.resolvedTheme,
   async () => {
     await nextTick()
     if (!articleEl.value) return
@@ -753,25 +856,54 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <!-- Security Guard Banner -->
+    <div
+      v-if="
+        activeTab?.parsed &&
+        ui.settings.securityGuard &&
+        activeTab.parsed.securityFindings.length > 0
+      "
+      class="amd-security-banner d-flex align-center justify-space-between px-4 py-2 text-caption"
+    >
+      <div class="d-flex align-center ga-2">
+        <v-icon size="17" color="warning">mdi-shield-alert-outline</v-icon>
+        <span>
+          {{
+            activeTab.trustUnsafeHtml
+              ? 'Đang hiển thị nguyên bản (đã tin tưởng file này).'
+              : `Đã chặn ${activeTab.parsed.securityFindings.length} đoạn HTML/Script có nguy cơ gây hại.`
+          }}
+        </span>
+      </div>
+      <v-btn
+        size="small"
+        variant="tonal"
+        color="warning"
+        @click="ui.securityWarningVisible = true"
+      >
+        Xem chi tiết
+      </v-btn>
+    </div>
+
     <!-- Diff Banner when file changed on disk -->
     <div
       v-if="activeTab && activeTab.previousContent !== null"
-      class="amd-diff-banner d-flex align-center justify-space-between px-4 py-1 text-caption"
+      class="amd-diff-banner d-flex align-center justify-space-between px-4 py-2 text-caption"
     >
       <div class="d-flex align-center ga-2">
-        <v-icon size="15" color="primary">mdi-file-compare</v-icon>
+        <v-icon size="16" color="primary">mdi-file-compare</v-icon>
         <span>File was updated on disk</span>
       </div>
       <div class="d-flex align-center ga-2">
         <v-btn
-          size="x-small"
+          size="small"
           :variant="activeTab.diffMode ? 'flat' : 'tonal'"
           color="primary"
           @click="toggleDiffMode"
         >
           {{ activeTab.diffMode ? 'Back to Reader' : 'View Diff' }}
         </v-btn>
-        <v-btn size="x-small" variant="text" @click="dismissDiff">
+        <v-btn size="small" variant="text" @click="dismissDiff">
           Dismiss
         </v-btn>
       </div>
@@ -830,8 +962,8 @@ onBeforeUnmount(() => {
         />
 
         <div class="d-flex justify-end ga-2">
-          <v-btn size="x-small" variant="text" @click="closeInlineComposer">
-            Hủy
+          <v-btn size="small" variant="text" @click="closeInlineComposer">
+            {{ ui.t.cancel }}
           </v-btn>
           <v-btn
             size="small"
@@ -840,36 +972,44 @@ onBeforeUnmount(() => {
             :disabled="!commentText.trim()"
             @click="submitReviewComment"
           >
-            Lưu ghi chú
+            {{ ui.t.saveNote }}
           </v-btn>
         </div>
       </v-card>
     </div>
 
     <!-- In-file Find Bar -->
-    <div v-if="ui.findOpen" class="amd-find-bar d-flex align-center ga-2 px-3 py-1">
+    <div v-if="ui.findOpen" class="amd-find-bar d-flex align-center ga-2 px-3 py-2">
       <input
         ref="findInputRef"
         v-model="ui.findQuery"
         type="text"
         class="amd-find-input"
-        placeholder="Find in document..."
+        :placeholder="ui.t.findPlaceholder"
         @input="runFindInFile"
         @keydown.enter.exact.prevent="nextFindHit"
         @keydown.enter.shift.prevent="prevFindHit"
         @keydown.escape.prevent="closeFind"
       />
+      <v-btn
+        size="small"
+        :variant="ui.settings.accentInsensitiveSearch ? 'tonal' : 'text'"
+        :color="ui.settings.accentInsensitiveSearch ? 'primary' : undefined"
+        @click="ui.updateSetting('accentInsensitiveSearch', !ui.settings.accentInsensitiveSearch); runFindInFile()"
+      >
+        {{ ui.t.accentInsensitive }}
+      </v-btn>
       <span class="text-caption text-medium-emphasis">
         {{ findMatches.length > 0 ? `${findIndex + 1} / ${findMatches.length}` : '0 / 0' }}
       </span>
-      <v-btn icon size="x-small" @click="prevFindHit">
-        <v-icon size="16">mdi-chevron-up</v-icon>
+      <v-btn icon size="small" @click="prevFindHit">
+        <v-icon size="17">mdi-chevron-up</v-icon>
       </v-btn>
-      <v-btn icon size="x-small" @click="nextFindHit">
-        <v-icon size="16">mdi-chevron-down</v-icon>
+      <v-btn icon size="small" @click="nextFindHit">
+        <v-icon size="17">mdi-chevron-down</v-icon>
       </v-btn>
-      <v-btn icon size="x-small" @click="closeFind">
-        <v-icon size="16">mdi-close</v-icon>
+      <v-btn icon size="small" @click="closeFind">
+        <v-icon size="17">mdi-close</v-icon>
       </v-btn>
     </div>
 
@@ -1022,7 +1162,7 @@ onBeforeUnmount(() => {
           class="amd-markdown-body"
           :class="{ 'amd-show-lines': ui.settings.showLineNumbers }"
           @click="handleArticleClick"
-          v-html="activeTab.parsed.html"
+          v-html="renderedHtml"
         />
       </div>
     </div>
@@ -1315,5 +1455,11 @@ onBeforeUnmount(() => {
   bottom: 20px;
   z-index: 20;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
+.amd-security-banner {
+  background: rgba(255, 165, 2, 0.14);
+  border-bottom: 1px solid rgba(255, 165, 2, 0.35);
+  flex-shrink: 0;
 }
 </style>

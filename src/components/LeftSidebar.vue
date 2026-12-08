@@ -3,10 +3,12 @@ import { ref } from 'vue'
 import { tauriCommands } from '@/services/tauriCommands'
 import { useUiStore } from '@/stores/uiStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
+import { useUpdaterStore } from '@/stores/updaterStore'
 import TreeItemRow from '@/components/TreeItemRow.vue'
 
 const ui = useUiStore()
 const ws = useWorkspaceStore()
+const updater = useUpdaterStore()
 
 const ctxMenu = ref(false)
 const ctxPos = ref<[number, number]>([0, 0])
@@ -36,7 +38,7 @@ async function handleCtxShowInExplorer() {
 async function handleCtxCopyPath() {
   if (!ctxTarget.value) return
   await navigator.clipboard.writeText(ctxTarget.value.path)
-  ui.showToast('Đã copy đường dẫn file', 'info')
+  ui.showToast(ui.t.copyPath, 'info')
 }
 
 async function openSearchResult(filePath: string) {
@@ -46,6 +48,10 @@ async function openSearchResult(filePath: string) {
     ui.findQuery = q
     ui.triggerFindFocus()
   }
+}
+
+function toggleLanguage() {
+  ui.updateSetting('language', ui.settings.language === 'vi' ? 'en' : 'vi')
 }
 
 function formatRelativeTime(iso: string): string {
@@ -61,51 +67,101 @@ function formatRelativeTime(iso: string): string {
 
 <template>
   <aside class="amd-left-sidebar d-flex">
-    <!-- Vertical Activity Rail (no cramped horizontal tabs) -->
-    <nav class="amd-activity-rail d-flex flex-column align-center py-2 ga-2">
-      <v-btn
-        icon
-        size="small"
-        class="amd-rail-btn"
-        :class="{ active: ws.leftMode === 'files' }"
-        title="Projects & Files"
-        @click="ws.leftMode = 'files'"
-      >
-        <v-icon size="20">mdi-folder-outline</v-icon>
-      </v-btn>
+    <!-- Vertical Activity Rail -->
+    <nav class="amd-activity-rail d-flex flex-column align-center py-2">
+      <div class="d-flex flex-column align-center ga-2">
+        <v-btn
+          icon
+          size="small"
+          class="amd-rail-btn"
+          :class="{ active: ws.leftMode === 'files' }"
+          :title="ui.t.projects"
+          @click="ws.leftMode = 'files'"
+        >
+          <v-icon size="20">mdi-folder-outline</v-icon>
+        </v-btn>
 
-      <v-btn
-        icon
-        size="small"
-        class="amd-rail-btn"
-        :class="{ active: ws.leftMode === 'agent' }"
-        title="Agent Radar (Antigravity / Claude / Codex)"
-        @click="openAgentTab"
-      >
-        <v-icon size="20">mdi-robot-outline</v-icon>
-      </v-btn>
+        <v-btn
+          icon
+          size="small"
+          class="amd-rail-btn"
+          :class="{ active: ws.leftMode === 'agent' }"
+          :title="ui.t.agentRadar"
+          @click="openAgentTab"
+        >
+          <v-icon size="20">mdi-radar</v-icon>
+        </v-btn>
 
-      <v-btn
-        icon
-        size="small"
-        class="amd-rail-btn"
-        :class="{ active: ws.leftMode === 'search' }"
-        title="Search in Folders (Ctrl+Shift+F)"
-        @click="ws.leftMode = 'search'"
-      >
-        <v-icon size="20">mdi-magnify</v-icon>
-      </v-btn>
+        <v-btn
+          icon
+          size="small"
+          class="amd-rail-btn"
+          :class="{ active: ws.leftMode === 'search' }"
+          :title="ui.t.searchFolders"
+          @click="ws.leftMode = 'search'"
+        >
+          <v-icon size="20">mdi-magnify</v-icon>
+        </v-btn>
 
-      <v-btn
-        icon
-        size="small"
-        class="amd-rail-btn"
-        :class="{ active: ws.leftMode === 'recent' }"
-        title="Recent & Pinned Files"
-        @click="ws.leftMode = 'recent'"
-      >
-        <v-icon size="20">mdi-history</v-icon>
-      </v-btn>
+        <v-btn
+          icon
+          size="small"
+          class="amd-rail-btn"
+          :class="{ active: ws.leftMode === 'recent' }"
+          :title="ui.t.recentFiles"
+          @click="ws.leftMode = 'recent'"
+        >
+          <v-icon size="20">mdi-history</v-icon>
+        </v-btn>
+      </div>
+
+      <!-- Bottom System Actions -->
+      <div class="mt-auto d-flex flex-column align-center ga-2">
+        <v-btn
+          size="small"
+          variant="text"
+          class="amd-rail-lang-btn"
+          :title="ui.t.language"
+          @click="toggleLanguage"
+        >
+          {{ ui.settings.language.toUpperCase() }}
+        </v-btn>
+
+        <v-btn
+          icon
+          size="small"
+          class="amd-rail-btn"
+          :title="ui.t.toggleTheme"
+          @click="ui.toggleDarkLight"
+        >
+          <v-icon size="20">
+            {{ ui.resolvedTheme === 'augustDark' ? 'mdi-white-balance-sunny' : 'mdi-weather-night' }}
+          </v-icon>
+        </v-btn>
+
+        <v-btn
+          icon
+          size="small"
+          class="amd-rail-btn"
+          :title="ui.t.connectAgents"
+          @click="ui.agentConnectVisible = true"
+        >
+          <v-icon size="20">mdi-robot-outline</v-icon>
+        </v-btn>
+
+        <v-btn
+          icon
+          size="small"
+          class="amd-rail-btn"
+          :title="ui.t.settings"
+          @click="ui.openSettings('appearance')"
+        >
+          <v-badge v-if="updater.availableUpdate" dot color="primary">
+            <v-icon size="20">mdi-cog-outline</v-icon>
+          </v-badge>
+          <v-icon v-else size="20">mdi-cog-outline</v-icon>
+        </v-btn>
+      </div>
     </nav>
 
     <!-- Panel Content -->
@@ -114,12 +170,12 @@ function formatRelativeTime(iso: string): string {
       <template v-if="ws.leftMode === 'files'">
         <div class="d-flex align-center justify-space-between px-3 py-2 amd-panel-header">
           <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
-            Projects
+            {{ ui.t.projects }}
           </span>
           <v-btn
             icon
             size="small"
-            title="Add Folder to Workspace"
+            :title="ui.t.openFolder"
             @click="ws.pickAndOpenFolder"
           >
             <v-icon size="18">mdi-folder-plus-outline</v-icon>
@@ -129,7 +185,7 @@ function formatRelativeTime(iso: string): string {
         <div v-if="ws.openWorkspaces.length > 0" class="px-2 pt-2 pb-2">
           <v-text-field
             v-model="ws.treeFilter"
-            placeholder="Filter files..."
+            placeholder="Filter..."
             density="compact"
             variant="outlined"
             hide-details
@@ -143,7 +199,6 @@ function formatRelativeTime(iso: string): string {
             v-if="ws.openWorkspaces.length === 0"
             class="pa-4 text-center text-body-2 text-medium-emphasis"
           >
-            <p class="mb-3">Add one or more folders to browse Markdown files.</p>
             <v-btn
               color="primary"
               variant="tonal"
@@ -151,7 +206,7 @@ function formatRelativeTime(iso: string): string {
               prepend-icon="mdi-folder-plus-outline"
               @click="ws.pickAndOpenFolder"
             >
-              Add Folder
+              {{ ui.t.openFolder }}
             </v-btn>
           </div>
 
@@ -178,19 +233,19 @@ function formatRelativeTime(iso: string): string {
               <div class="amd-ws-actions d-flex align-center">
                 <v-btn
                   icon
-                  size="x-small"
-                  title="Refresh folder"
+                  size="small"
+                  title="Refresh"
                   @click.stop="ws.refreshWorkspaceFolder(folder.id)"
                 >
-                  <v-icon size="14">mdi-refresh</v-icon>
+                  <v-icon size="15">mdi-refresh</v-icon>
                 </v-btn>
                 <v-btn
                   icon
-                  size="x-small"
-                  title="Remove folder from tree"
+                  size="small"
+                  title="Remove"
                   @click.stop="ws.removeWorkspaceFolder(folder.id)"
                 >
-                  <v-icon size="14">mdi-close</v-icon>
+                  <v-icon size="15">mdi-close</v-icon>
                 </v-btn>
               </div>
             </div>
@@ -223,12 +278,12 @@ function formatRelativeTime(iso: string): string {
       <template v-else-if="ws.leftMode === 'agent'">
         <div class="d-flex align-center justify-space-between px-3 py-2 amd-panel-header">
           <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
-            Agent Radar
+            {{ ui.t.agentRadar }}
           </span>
           <v-btn
             icon
             size="small"
-            title="Refresh Agent Artifacts"
+            title="Refresh"
             @click="ws.refreshAgentArtifacts"
           >
             <v-icon size="17">mdi-refresh</v-icon>
@@ -237,13 +292,6 @@ function formatRelativeTime(iso: string): string {
 
         <div class="amd-sidebar-scroll flex-grow-1 px-2 pt-2">
           <v-progress-linear v-if="ws.agentLoading" indeterminate color="primary" />
-
-          <div
-            v-if="ws.agentArtifacts.length === 0 && !ws.agentLoading"
-            class="pa-4 text-center text-caption text-medium-emphasis"
-          >
-            No agent plans or artifacts found yet.
-          </div>
 
           <div
             v-for="item in ws.agentArtifacts"
@@ -272,14 +320,14 @@ function formatRelativeTime(iso: string): string {
       <template v-else-if="ws.leftMode === 'search'">
         <div class="px-3 py-2 amd-panel-header">
           <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
-            Search in Folders
+            {{ ui.t.searchFolders }}
           </span>
         </div>
 
         <div class="pa-2">
           <v-text-field
             v-model="ws.searchQuery"
-            placeholder="Search across folders (Enter)"
+            placeholder="Enter..."
             density="compact"
             variant="outlined"
             hide-details
@@ -291,20 +339,6 @@ function formatRelativeTime(iso: string): string {
 
         <div class="amd-sidebar-scroll flex-grow-1 px-2">
           <v-progress-linear v-if="ws.searchLoading" indeterminate color="primary" />
-
-          <div
-            v-if="ws.openWorkspaces.length === 0"
-            class="pa-4 text-center text-caption text-medium-emphasis"
-          >
-            Add a folder first to search across files.
-          </div>
-
-          <div
-            v-else-if="ws.searchResults.length === 0 && !ws.searchLoading && ws.searchQuery"
-            class="pa-4 text-center text-caption text-medium-emphasis"
-          >
-            No matches found.
-          </div>
 
           <div
             v-for="fileRes in ws.searchResults"
@@ -338,18 +372,11 @@ function formatRelativeTime(iso: string): string {
       <template v-else>
         <div class="px-3 py-2 amd-panel-header">
           <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
-            Recent &amp; Pinned
+            {{ ui.t.recentFiles }}
           </span>
         </div>
 
         <div class="amd-sidebar-scroll flex-grow-1 pa-2">
-          <div
-            v-if="ws.recentFiles.length === 0"
-            class="pa-4 text-center text-caption text-medium-emphasis"
-          >
-            No recent files yet.
-          </div>
-
           <div
             v-for="rec in ws.recentFiles"
             :key="rec.id"
@@ -373,19 +400,19 @@ function formatRelativeTime(iso: string): string {
             </div>
             <v-btn
               icon
-              size="x-small"
+              size="small"
               :title="rec.isPinned ? 'Unpin' : 'Pin'"
               @click.stop="ws.toggleRecentPin(rec)"
             >
-              <v-icon size="14">{{ rec.isPinned ? 'mdi-pin-off' : 'mdi-pin-outline' }}</v-icon>
+              <v-icon size="15">{{ rec.isPinned ? 'mdi-pin-off' : 'mdi-pin-outline' }}</v-icon>
             </v-btn>
             <v-btn
               icon
-              size="x-small"
-              title="Remove from history"
+              size="small"
+              title="Remove"
               @click.stop="ws.removeRecent(rec.id)"
             >
-              <v-icon size="14">mdi-close</v-icon>
+              <v-icon size="15">mdi-close</v-icon>
             </v-btn>
           </div>
         </div>
@@ -396,22 +423,16 @@ function formatRelativeTime(iso: string): string {
     <v-menu v-model="ctxMenu" :target="ctxPos" location="bottom start">
       <v-list density="compact" min-width="190">
         <v-list-item v-if="!ctxTarget?.isDir" @click="handleCtxOpen">
-          <template #prepend>
-            <v-icon size="17">mdi-file-eye-outline</v-icon>
-          </template>
-          <v-list-item-title>Mở file</v-list-item-title>
+          <template #prepend><v-icon size="17">mdi-file-eye-outline</v-icon></template>
+          <v-list-item-title>{{ ui.t.openFile }}</v-list-item-title>
         </v-list-item>
         <v-list-item @click="handleCtxShowInExplorer">
-          <template #prepend>
-            <v-icon size="17">mdi-folder-open-outline</v-icon>
-          </template>
-          <v-list-item-title>Show in Explorer</v-list-item-title>
+          <template #prepend><v-icon size="17">mdi-folder-open-outline</v-icon></template>
+          <v-list-item-title>{{ ui.t.showInExplorer }}</v-list-item-title>
         </v-list-item>
         <v-list-item @click="handleCtxCopyPath">
-          <template #prepend>
-            <v-icon size="17">mdi-content-copy</v-icon>
-          </template>
-          <v-list-item-title>Copy File Path</v-list-item-title>
+          <template #prepend><v-icon size="17">mdi-content-copy</v-icon></template>
+          <v-list-item-title>{{ ui.t.copyPath }}</v-list-item-title>
         </v-list-item>
       </v-list>
     </v-menu>
@@ -429,7 +450,7 @@ function formatRelativeTime(iso: string): string {
 }
 
 .amd-activity-rail {
-  width: 46px;
+  width: 48px;
   flex-shrink: 0;
   border-right: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
   background: rgba(var(--v-theme-surface-variant), 0.35);
@@ -439,7 +460,7 @@ function formatRelativeTime(iso: string): string {
   width: 36px !important;
   height: 36px !important;
   border-radius: 8px !important;
-  color: rgba(var(--v-theme-on-surface), 0.65);
+  color: rgba(var(--v-theme-on-surface), 0.68);
 }
 
 .amd-rail-btn.active {
@@ -447,8 +468,17 @@ function formatRelativeTime(iso: string): string {
   color: rgb(var(--v-theme-primary));
 }
 
+.amd-rail-lang-btn {
+  min-width: 36px !important;
+  height: 28px !important;
+  padding: 0 4px !important;
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  border-radius: 6px !important;
+}
+
 .amd-panel-header {
-  height: 38px;
+  height: 40px;
   border-bottom: 1px solid rgba(var(--v-border-color), var(--v-border-opacity));
 }
 
@@ -458,7 +488,7 @@ function formatRelativeTime(iso: string): string {
 }
 
 .amd-ws-root-row {
-  height: 32px;
+  height: 34px;
   margin: 1px 6px;
   border-radius: 6px;
   cursor: pointer;

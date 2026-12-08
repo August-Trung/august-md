@@ -5,13 +5,23 @@ import taskLists from 'markdown-it-task-lists'
 import hljs from 'highlight.js'
 import katex from 'katex'
 import yaml from 'js-yaml'
+import DOMPurify from 'dompurify'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import type {
   DocumentStats,
   ParsedMarkdownResult,
-  ReadingTheme,
+  ResolvedTheme,
+  SecurityFinding,
   TocItem,
 } from '@/types/markdown'
+
+export function stripVietnameseAccents(str: string): string {
+  return str
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+}
 
 function escapeHtml(str: string): string {
   return str
@@ -379,7 +389,9 @@ export function parseMarkdownDocument(
   }
 
   const rawHtml = md.render(body)
-  const html = transformCallouts(rawHtml)
+  const calloutHtml = transformCallouts(rawHtml)
+  const wrappedTablesHtml = wrapTablesWithToolbar(calloutHtml)
+  const { sanitizedHtml, securityFindings } = scanAndSanitizeHtml(wrappedTablesHtml)
 
   const fmTitle =
     frontmatter && typeof frontmatter.title === 'string' ? frontmatter.title : null
@@ -389,7 +401,9 @@ export function parseMarkdownDocument(
   const stats = computeStats(body, sizeBytes, modifiedAt, lineCount)
 
   return {
-    html,
+    html: sanitizedHtml,
+    rawHtml: wrappedTablesHtml,
+    securityFindings,
     toc,
     frontmatter,
     title,
@@ -397,12 +411,137 @@ export function parseMarkdownDocument(
   }
 }
 
+function wrapTablesWithToolbar(html: string): string {
+  return html.replace(/<table>([\s\S]*?)<\/table>/g, (_match, inner: string) => {
+    return `<div class="amd-table-wrap">
+      <div class="amd-table-toolbar">
+        <button type="button" class="amd-table-copy-btn">Copy Table</button>
+        <button type="button" class="amd-table-expand-btn">Expand</button>
+      </div>
+      <div class="amd-table-scroll"><table>${inner}</table></div>
+    </div>`
+  })
+}
+
+function scanAndSanitizeHtml(html: string): {
+  sanitizedHtml: string
+  securityFindings: SecurityFinding[]
+} {
+  const findings: SecurityFinding[] = []
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+
+  const dangerousTags = ['script', 'iframe', 'object', 'embed', 'form']
+  for (const tag of dangerousTags) {
+    const els = doc.body.querySelectorAll(tag)
+    els.forEach((el) => {
+      if (findings.length < 20) {
+        findings.push({
+          kind: `<${tag}>`,
+          reason: `Executable or embedded <${tag}> tag`,
+          snippet: el.outerHTML.slice(0, 140),
+        })
+      }
+    })
+  }
+
+  const allEls = doc.body.querySelectorAll('*')
+  allEls.forEach((el) => {
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase()
+      const val = attr.value.trim()
+      if (name.startsWith('on') && findings.length < 20) {
+        findings.push({
+          kind: `${name}=`,
+          reason: 'Inline JavaScript event handler',
+          snippet: `<${el.tagName.toLowerCase()} ${name}="${val.slice(0, 80)}">`,
+        })
+      } else if (
+        (name === 'href' || name === 'src') &&
+        /^javascript:/i.test(val) &&
+        findings.length < 20
+      ) {
+        findings.push({
+          kind: 'javascript:',
+          reason: 'JavaScript URI execution link',
+          snippet: `${name}="${val.slice(0, 90)}"`,
+        })
+      }
+    }
+  })
+
+  const sanitizedHtml = DOMPurify.sanitize(html, {
+    ADD_TAGS: ['math', 'semantics', 'mrow', 'mi', 'mo', 'mn', 'msup', 'msub', 'mfrac', 'mtext', 'annotation'],
+    ADD_ATTR: [
+      'data-mermaid',
+      'data-copy-code',
+      'data-line',
+      'target',
+      'rel',
+      'loading',
+      'open',
+      'xmlns',
+    ],
+    ALLOW_UNKNOWN_PROTOCOLS: true,
+  })
+
+  return { sanitizedHtml, securityFindings: findings }
+}
+
+export const DEMO_MARKDOWN_CONTENT = `---
+title: August Md — Interactive Demo
+author: August Desktop Ecosystem
+version: 1.4.0
+tags: [markdown, viewer, mermaid, katex]
+---
+
+# Welcome to August Md
+
+**August Md** là trình đọc Markdown desktop siêu nhẹ, tối ưu tốc độ mở tức thì và hỗ trợ đầy đủ tài liệu kỹ thuật hiện đại.
+
+> [!TIP]
+> Bạn có thể bôi đen bất kỳ đoạn chữ nào ở đây để thử **Ghi chú Review**, hoặc bấm vào bảng, ảnh, sơ đồ Mermaid để trải nghiệm các tính năng phóng to & copy nhanh!
+
+## 1. Bảng biểu chuẩn GFM (Copy & Phóng to)
+
+| Tính năng | Công nghệ | Trạng thái | Ghi chú |
+|---|---|---|---|
+| Desktop Shell | Tauri 2 + Rust | Sẵn sàng | Dung lượng ~6.5 MB |
+| Database | SQLite (WAL) | Sẵn sàng | Tự chọn thư mục lưu |
+| Math Formula | KaTeX | Sẵn sàng | Inline & Block |
+| Diagrams | Mermaid.js | Sẵn sàng | Copy PNG / Save SVG |
+
+## 2. Code Block (Syntax Highlight & Copy)
+
+\`\`\`typescript
+export function greet(name: string): string {
+  return \`Hello from August Md, \${name}!\`
+}
+\`\`\`
+
+## 3. Công thức toán học (KaTeX)
+
+Công thức năng lượng: $E = mc^2$ hoặc phương trình bậc hai:
+
+$$
+x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}
+$$
+
+## 4. Sơ đồ kiến trúc (Mermaid)
+
+\`\`\`mermaid
+flowchart LR
+  A[Markdown File] --> B[markdown-it + KaTeX]
+  B --> C[DOMPurify Guard]
+  C --> D[August Md Canvas]
+\`\`\`
+`
+
 export function buildStandaloneHtml(
   title: string,
   bodyHtml: string,
-  theme: ReadingTheme,
+  theme: ResolvedTheme,
 ): string {
-  const palette: Record<ReadingTheme, { bg: string; fg: string; muted: string; border: string; codeBg: string; accent: string }> = {
+  const palette: Record<ResolvedTheme, { bg: string; fg: string; muted: string; border: string; codeBg: string; accent: string }> = {
     augustDark: {
       bg: '#0F1117',
       fg: '#E6E8EE',

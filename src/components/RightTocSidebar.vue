@@ -81,7 +81,7 @@ async function confirmClearAll() {
         :color="ws.rightMode === 'toc' ? 'primary' : undefined"
         @click="ws.rightMode = 'toc'"
       >
-        Mục lục
+        {{ ui.t.outline }}
       </v-btn>
       <v-btn
         size="small"
@@ -90,7 +90,7 @@ async function confirmClearAll() {
         :color="ws.rightMode === 'review' ? 'primary' : undefined"
         @click="ws.rightMode = 'review'"
       >
-        Ghi chú ({{ ws.reviewComments.length }})
+        {{ ui.t.notes }} ({{ ws.reviewComments.length }})
       </v-btn>
     </div>
 
@@ -151,15 +151,15 @@ async function confirmClearAll() {
           prepend-icon="mdi-content-copy"
           @click="copyPromptForAgent"
         >
-          Copy Prompt for Agent
+          {{ ui.t.copyPromptForAgent }}
         </v-btn>
         <v-btn
           color="error"
           variant="text"
-          size="x-small"
+          size="small"
           @click="clearConfirmOpen = true"
         >
-          Clear All Notes
+          {{ ui.t.clearAllNotes }}
         </v-btn>
       </div>
 

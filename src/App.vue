@@ -15,6 +15,9 @@ import QuickOpenDialog from '@/components/QuickOpenDialog.vue'
 import MermaidZoomDialog from '@/components/MermaidZoomDialog.vue'
 import UpdateDialog from '@/components/UpdateDialog.vue'
 import AgentConnectDialog from '@/components/AgentConnectDialog.vue'
+import SettingsDialog from '@/components/SettingsDialog.vue'
+import SecurityWarningDialog from '@/components/SecurityWarningDialog.vue'
+import MediaZoomDialog from '@/components/MediaZoomDialog.vue'
 import WelcomeView from '@/components/WelcomeView.vue'
 
 const ui = useUiStore()
@@ -87,7 +90,7 @@ function handleKeydown(e: KeyboardEvent) {
 }
 
 watch(
-  () => ui.settings.theme,
+  () => ui.resolvedTheme,
   (nextTheme) => {
     vuetifyTheme.global.name.value = nextTheme
   },
@@ -95,7 +98,7 @@ watch(
 
 onMounted(async () => {
   await ws.bootstrap()
-  vuetifyTheme.global.name.value = ui.settings.theme
+  vuetifyTheme.global.name.value = ui.resolvedTheme
 
   window.addEventListener('keydown', handleKeydown)
 
@@ -160,7 +163,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <v-app class="amd-app" :class="`amd-theme-${ui.settings.theme}`">
+  <v-app class="amd-app" :class="`amd-theme-${ui.resolvedTheme}`">
     <TopTabBar class="amd-no-print" />
 
     <div class="amd-workspace-shell d-flex flex-grow-1 overflow-hidden">
@@ -221,6 +224,9 @@ onBeforeUnmount(() => {
     <MermaidZoomDialog />
     <UpdateDialog />
     <AgentConnectDialog />
+    <SettingsDialog />
+    <SecurityWarningDialog />
+    <MediaZoomDialog />
 
     <v-snackbar v-model="ui.toastVisible" :color="ui.toastColor" timeout="2600">
       {{ ui.toastMessage }}

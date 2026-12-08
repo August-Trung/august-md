@@ -138,6 +138,79 @@ body,
   height: auto;
   border-radius: 8px;
   margin: 0.8em 0;
+  cursor: zoom-in;
+}
+
+.amd-h-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-right: 6px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.45;
+  cursor: pointer;
+  font-size: 13px;
+  vertical-align: middle;
+}
+
+.amd-markdown-body h1:hover .amd-h-toggle,
+.amd-markdown-body h2:hover .amd-h-toggle,
+.amd-markdown-body h3:hover .amd-h-toggle,
+.amd-markdown-body .amd-collapsed .amd-h-toggle {
+  opacity: 1;
+  background: rgba(var(--v-theme-on-surface), 0.08);
+}
+
+.amd-section-hidden {
+  display: none !important;
+}
+
+.amd-table-wrap {
+  margin: 1.2em 0;
+  border: 1px solid rgba(var(--v-border-color), 0.22);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.amd-table-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 5px 10px;
+  background: rgba(var(--v-theme-surface-variant), 0.55);
+  border-bottom: 1px solid rgba(var(--v-border-color), 0.16);
+}
+
+.amd-table-copy-btn,
+.amd-table-expand-btn {
+  border: 1px solid rgba(var(--v-border-color), 0.28);
+  background: transparent;
+  color: rgb(var(--v-theme-on-surface));
+  border-radius: 4px;
+  padding: 2px 9px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.amd-table-copy-btn:hover,
+.amd-table-expand-btn:hover {
+  background: rgba(var(--v-theme-primary), 0.14);
+  border-color: rgb(var(--v-theme-primary));
+}
+
+.amd-table-scroll {
+  overflow-x: auto;
+}
+
+.amd-table-scroll table {
+  margin: 0;
+  display: table;
+  width: 100%;
 }
 
 .amd-markdown-body table {
@@ -403,8 +476,15 @@ mark.amd-find-hit.active {
   .amd-find-bar,
   .amd-progress-track,
   .amd-copy-btn,
-  .amd-mermaid-zoom {
+  .amd-mermaid-zoom,
+  .amd-mermaid-copy-png,
+  .amd-table-toolbar,
+  .amd-h-toggle {
     display: none !important;
+  }
+
+  .amd-section-hidden {
+    display: block !important;
   }
 
   html,
@@ -423,5 +503,15 @@ mark.amd-find-hit.active {
   .amd-reader-column {
     max-width: 100% !important;
     padding: 0 !important;
+  }
+
+  .amd-markdown-body table,
+  .amd-markdown-body pre,
+  .amd-code-block,
+  .amd-callout,
+  .amd-mermaid,
+  .amd-table-wrap {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }

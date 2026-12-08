@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { useUiStore } from '@/stores/uiStore'
 import { useWorkspaceStore } from '@/stores/workspaceStore'
 
+const ui = useUiStore()
 const ws = useWorkspaceStore()
 </script>
 
@@ -10,7 +12,7 @@ const ws = useWorkspaceStore()
       <div class="amd-logo-badge mx-auto mb-4">M</div>
       <h1 class="text-h4 font-weight-bold mb-2">August Md</h1>
       <p class="text-body-2 text-medium-emphasis mb-6">
-        Fast, offline-first Markdown reader with GFM, KaTeX, Mermaid, and instant workspace search.
+        {{ ui.t.welcomeSubtitle }}
       </p>
 
       <div class="d-flex justify-center ga-3 mb-8 flex-wrap">
@@ -21,7 +23,7 @@ const ws = useWorkspaceStore()
           prepend-icon="mdi-file-plus-outline"
           @click="ws.pickAndOpenFile"
         >
-          Open Markdown File
+          {{ ui.t.openFile }}
         </v-btn>
         <v-btn
           color="secondary"
@@ -30,20 +32,28 @@ const ws = useWorkspaceStore()
           prepend-icon="mdi-folder-open-outline"
           @click="ws.pickAndOpenFolder"
         >
-          Open Folder
+          {{ ui.t.openFolder }}
+        </v-btn>
+        <v-btn
+          variant="outlined"
+          size="large"
+          prepend-icon="mdi-play-circle-outline"
+          @click="ws.openDemoDocument"
+        >
+          {{ ui.t.openDemo }}
         </v-btn>
       </div>
 
       <div class="amd-shortcuts text-caption text-medium-emphasis mb-6">
-        <span><kbd>Ctrl+O</kbd> Open File</span>
-        <span><kbd>Ctrl+Shift+O</kbd> Open Folder</span>
-        <span><kbd>Ctrl+P</kbd> Quick Open</span>
-        <span><kbd>Ctrl+F</kbd> Find in File</span>
+        <span><kbd>Ctrl+O</kbd> {{ ui.t.openFile }}</span>
+        <span><kbd>Ctrl+Shift+O</kbd> {{ ui.t.openFolder }}</span>
+        <span><kbd>Ctrl+P</kbd> {{ ui.t.quickOpen }}</span>
+        <span><kbd>Ctrl+F</kbd> {{ ui.t.findInFile }}</span>
       </div>
 
       <div v-if="ws.recentFiles.length > 0" class="text-left">
         <div class="text-caption font-weight-bold text-uppercase mb-2 text-medium-emphasis">
-          Recent Documents
+          {{ ui.t.recentFiles }}
         </div>
         <v-list density="compact" class="rounded-lg border">
           <v-list-item
@@ -72,7 +82,7 @@ const ws = useWorkspaceStore()
 }
 
 .amd-welcome-card {
-  max-width: 560px;
+  max-width: 620px;
   width: 100%;
 }
 
