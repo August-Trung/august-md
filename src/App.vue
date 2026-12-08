@@ -14,6 +14,7 @@ import RightTocSidebar from '@/components/RightTocSidebar.vue'
 import QuickOpenDialog from '@/components/QuickOpenDialog.vue'
 import MermaidZoomDialog from '@/components/MermaidZoomDialog.vue'
 import UpdateDialog from '@/components/UpdateDialog.vue'
+import AgentConnectDialog from '@/components/AgentConnectDialog.vue'
 import WelcomeView from '@/components/WelcomeView.vue'
 
 const ui = useUiStore()
@@ -26,6 +27,8 @@ const isDraggingFile = ref(false)
 
 let unlistenFileChanged: UnlistenFn | null = null
 let unlistenOpenRequest: UnlistenFn | null = null
+let unlistenReviewRequest: UnlistenFn | null = null
+let unlistenDiffRequest: UnlistenFn | null = null
 let unlistenDragDrop: UnlistenFn | null = null
 
 function handleKeydown(e: KeyboardEvent) {
@@ -57,6 +60,11 @@ function handleKeydown(e: KeyboardEvent) {
     if (ws.activeTabId) {
       e.preventDefault()
       ws.closeTab(ws.activeTabId)
+    }
+  } else if (key === 'e') {
+    if (ws.activeTab) {
+      e.preventDefault()
+      ws.activeTab.editMode = !ws.activeTab.editMode
     }
   } else if (key === 'b') {
     e.preventDefault()
@@ -90,6 +98,25 @@ onMounted(async () => {
     ws.openFile(event.payload.path)
   })
 
+  unlistenReviewRequest = await listen<{
+    reviewId: string
+    path: string
+    title: string
+  }>('review-request', (event) => {
+    ws.attachReviewRequest(
+      event.payload.reviewId,
+      event.payload.path,
+      event.payload.title,
+    )
+  })
+
+  unlistenDiffRequest = await listen<{
+    path: string
+    beforeContent?: string | null
+  }>('show-diff-request', (event) => {
+    ws.openDiffForPath(event.payload.path, event.payload.beforeContent)
+  })
+
   unlistenDragDrop = await getCurrentWebview().onDragDropEvent(async (event) => {
     if (event.payload.type === 'enter' || event.payload.type === 'over') {
       isDraggingFile.value = true
@@ -117,6 +144,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', handleKeydown)
   unlistenFileChanged?.()
   unlistenOpenRequest?.()
+  unlistenReviewRequest?.()
+  unlistenDiffRequest?.()
   unlistenDragDrop?.()
 })
 </script>
@@ -151,6 +180,7 @@ onBeforeUnmount(() => {
     <QuickOpenDialog />
     <MermaidZoomDialog />
     <UpdateDialog />
+    <AgentConnectDialog />
 
     <v-snackbar v-model="ui.toastVisible" :color="ui.toastColor" timeout="2600">
       {{ ui.toastMessage }}

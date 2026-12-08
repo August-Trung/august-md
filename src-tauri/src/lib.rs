@@ -1,6 +1,7 @@
 pub mod commands;
 pub mod db;
 pub mod error;
+pub mod mcp;
 pub mod models;
 pub mod services;
 pub mod state;
@@ -76,6 +77,10 @@ pub fn run() {
             let watcher = WatcherManager::new(app.handle().clone())
                 .map_err(|e| Box::new(e) as Box<dyn std::error::Error>)?;
 
+            if let Ok(port) = services::ipc_bridge::start_ipc_bridge(app.handle().clone()) {
+                let _ = db::app_repo::set_runtime_value(&conn, "ipc_port", &port.to_string());
+            }
+
             app.manage(AppState {
                 db: Mutex::new(conn),
                 data_dir,
@@ -89,6 +94,7 @@ pub fn run() {
             commands::fs_cmds::scan_workspace_tree,
             commands::fs_cmds::search_workspace,
             commands::fs_cmds::export_html_file,
+            commands::fs_cmds::save_markdown_file,
             commands::fs_cmds::watch_paths,
             commands::fs_cmds::check_path_type,
             commands::fs_cmds::scan_agent_artifacts,
@@ -106,7 +112,14 @@ pub fn run() {
             commands::db_cmds::add_review_comment,
             commands::db_cmds::delete_review_comment,
             commands::db_cmds::clear_review_comments,
+            commands::mcp_cmds::submit_review_decision,
+            commands::mcp_cmds::detect_agent_configs,
+            commands::mcp_cmds::install_mcp_for_agent,
         ])
         .run(tauri::generate_context!())
         .expect("error while running August Md");
+}
+
+pub fn run_mcp() {
+    mcp::server::run_mcp_stdio();
 }

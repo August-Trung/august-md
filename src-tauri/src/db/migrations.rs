@@ -48,6 +48,22 @@ pub fn run_migrations(conn: &Connection) -> AppResult<()> {
             comment_text TEXT NOT NULL,
             created_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS review_sessions (
+            id TEXT PRIMARY KEY,
+            file_path TEXT NOT NULL,
+            title TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'pending',
+            summary_note TEXT NOT NULL DEFAULT '',
+            user_edited INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS app_runtime (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        );
         ",
     )?;
 

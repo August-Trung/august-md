@@ -268,6 +268,11 @@ pub fn export_html_file(path_str: &str, html_content: &str) -> AppResult<()> {
     Ok(())
 }
 
+pub fn save_markdown_file(path_str: &str, content: &str) -> AppResult<()> {
+    fs::write(path_str, content.as_bytes())?;
+    Ok(())
+}
+
 pub fn scan_agent_artifacts(extra_roots: Vec<String>) -> AppResult<Vec<AgentArtifactItem>> {
     let mut roots: Vec<(String, std::path::PathBuf)> = Vec::new();
 

@@ -116,6 +116,10 @@ export interface OpenTabState {
   previousContent: string | null
   hasUnseenDiff: boolean
   diffMode: boolean
+  editMode: boolean
+  userEdited: boolean
+  pendingReviewId: string | null
+  pendingReviewTitle: string | null
   parsed: ParsedMarkdownResult | null
   scrollY: number
   loading: boolean
@@ -123,6 +127,14 @@ export interface OpenTabState {
   modifiedAt: string
   sizeBytes: number
   lineCount: number
+}
+
+export interface AgentConfigStatus {
+  id: string
+  name: string
+  configPath: string
+  detected: boolean
+  connected: boolean
 }
 
 export interface AgentArtifactItem {

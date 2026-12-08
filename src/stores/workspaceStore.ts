@@ -151,6 +151,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       previousContent: null,
       hasUnseenDiff: false,
       diffMode: false,
+      editMode: false,
+      userEdited: false,
+      pendingReviewId: null,
+      pendingReviewTitle: null,
       parsed: null,
       scrollY: initialScrollY,
       loading: true,
@@ -178,6 +182,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   async function closeTab(tabId: string): Promise<void> {
     const idx = tabs.value.findIndex((t) => t.id === tabId)
     if (idx === -1) return
+
+    const closing = tabs.value[idx]
+    if (closing.pendingReviewId) {
+      tauriCommands
+        .submitReviewDecision(closing.pendingReviewId, 'cancelled', 'Tab closed by user', closing.userEdited)
+        .catch(() => {})
+    }
 
     tabs.value.splice(idx, 1)
     if (activeTabId.value === tabId) {
@@ -388,6 +399,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
             previousContent: null,
             hasUnseenDiff: false,
             diffMode: false,
+            editMode: false,
+            userEdited: false,
+            pendingReviewId: null,
+            pendingReviewTitle: null,
             parsed: null,
             scrollY: saved.scrollY,
             loading: true,
@@ -493,6 +508,82 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return lines.join('\n')
   }
 
+  async function attachReviewRequest(
+    reviewId: string,
+    filePath: string,
+    title: string,
+  ): Promise<void> {
+    await openFile(filePath)
+    const tab = tabs.value.find(
+      (t) => t.filePath.toLowerCase() === filePath.toLowerCase(),
+    )
+    if (tab) {
+      tab.pendingReviewId = reviewId
+      tab.pendingReviewTitle = title
+      tab.diffMode = false
+      tab.editMode = false
+      await reloadFileIfOpen(filePath)
+    }
+  }
+
+  async function openDiffForPath(
+    filePath: string,
+    beforeContent?: string | null,
+  ): Promise<void> {
+    await openFile(filePath)
+    const tab = tabs.value.find(
+      (t) => t.filePath.toLowerCase() === filePath.toLowerCase(),
+    )
+    if (!tab) return
+    if (beforeContent !== undefined && beforeContent !== null) {
+      tab.previousContent = beforeContent
+    }
+    if (tab.previousContent !== null) {
+      tab.diffMode = true
+      tab.hasUnseenDiff = false
+    }
+  }
+
+  async function saveQuickEdit(tab: OpenTabState, nextContent: string): Promise<void> {
+    await tauriCommands.saveMarkdownFile(tab.filePath, nextContent)
+    if (nextContent !== tab.content) {
+      tab.previousContent = tab.content
+      tab.userEdited = true
+    }
+    tab.content = nextContent
+    tab.lineCount = nextContent.split(/\r?\n/).length
+    tab.parsed = parseMarkdownDocument(
+      nextContent,
+      tab.dirPath,
+      tab.fileName,
+      new Blob([nextContent]).size,
+      new Date().toISOString(),
+      tab.lineCount,
+    )
+    tab.editMode = false
+    useUiStore().showToast('Đã lưu thay đổi vào file', 'success')
+  }
+
+  async function submitReviewDecision(
+    tab: OpenTabState,
+    status: 'approved' | 'changes_requested',
+    summaryNote = '',
+  ): Promise<void> {
+    if (!tab.pendingReviewId) return
+    await tauriCommands.submitReviewDecision(
+      tab.pendingReviewId,
+      status,
+      summaryNote,
+      tab.userEdited,
+    )
+    tab.pendingReviewId = null
+    tab.pendingReviewTitle = null
+    useUiStore().showToast(
+      status === 'approved' ? 'Đã gửi xác nhận Approve cho Agent!' : 'Đã gửi Feedback cho Agent!',
+      'success',
+    )
+  }
+
   return {
     tabs,
     activeTabId,
@@ -532,5 +623,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     deleteReviewComment,
     clearReviewComments,
     buildReviewPrompt,
+    attachReviewRequest,
+    openDiffForPath,
+    saveQuickEdit,
+    submitReviewDecision,
   }
 })

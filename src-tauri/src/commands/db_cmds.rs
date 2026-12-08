@@ -125,7 +125,14 @@ pub fn sync_open_tabs(state: State<'_, AppState>, tabs: Vec<OpenTabInput>) -> Ap
         .db
         .lock()
         .map_err(|e| AppError::Internal(e.to_string()))?;
-    app_repo::sync_open_tabs(&mut conn, &tabs)
+    app_repo::sync_open_tabs(&mut conn, &tabs)?;
+    let active_path = tabs
+        .iter()
+        .find(|t| t.is_active)
+        .map(|t| t.file_path.as_str())
+        .unwrap_or("");
+    app_repo::set_runtime_value(&conn, "active_tab_path", active_path)?;
+    Ok(())
 }
 
 #[tauri::command]

@@ -31,6 +31,11 @@ pub fn export_html_file(path: String, html_content: String) -> AppResult<()> {
 }
 
 #[tauri::command]
+pub fn save_markdown_file(path: String, content: String) -> AppResult<()> {
+    fs_service::save_markdown_file(&path, &content)
+}
+
+#[tauri::command]
 pub fn watch_paths(state: State<'_, AppState>, paths: Vec<String>) -> AppResult<()> {
     let mut watcher = state
         .watcher

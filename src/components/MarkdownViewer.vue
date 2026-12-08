@@ -24,6 +24,8 @@ const selectionPopup = ref<{ x: number; y: number; text: string; heading: string
 const commentDialogOpen = ref(false)
 const commentTag = ref<ReviewTag>('FIX')
 const commentText = ref('')
+const reviewSummaryNote = ref('')
+const editDraft = ref('')
 const reviewTags: { value: ReviewTag; label: string; color: string }[] = [
   { value: 'FIX', label: 'FIX', color: 'error' },
   { value: 'CUT', label: 'CUT', color: 'warning' },
@@ -312,6 +314,34 @@ function dismissDiff() {
   activeTab.value.diffMode = false
 }
 
+watch(
+  () => activeTab.value?.editMode,
+  (editing) => {
+    if (editing && activeTab.value) {
+      editDraft.value = activeTab.value.content
+    }
+  },
+)
+
+async function saveQuickEdit() {
+  if (!activeTab.value) return
+  await ws.saveQuickEdit(activeTab.value, editDraft.value)
+}
+
+async function handleApproveReview() {
+  if (!activeTab.value) return
+  const note = reviewSummaryNote.value.trim()
+  reviewSummaryNote.value = ''
+  await ws.submitReviewDecision(activeTab.value, 'approved', note)
+}
+
+async function handleRequestChangesReview() {
+  if (!activeTab.value) return
+  const note = reviewSummaryNote.value.trim()
+  reviewSummaryNote.value = ''
+  await ws.submitReviewDecision(activeTab.value, 'changes_requested', note)
+}
+
 function handleArticleClick(e: MouseEvent) {
   const target = e.target as HTMLElement | null
   if (!target) return
@@ -485,6 +515,50 @@ onBeforeUnmount(() => {
       <div class="amd-progress-bar" :style="{ width: `${readingProgress}%` }" />
     </div>
 
+    <!-- Agent Review Gate Banner -->
+    <div
+      v-if="activeTab?.pendingReviewId"
+      class="amd-review-gate d-flex align-center justify-space-between px-4 py-2 ga-3 flex-wrap"
+    >
+      <div class="d-flex align-center ga-2">
+        <v-icon size="18" color="primary">mdi-robot-outline</v-icon>
+        <div>
+          <div class="text-caption font-weight-bold">
+            Agent is waiting for your review: {{ activeTab.pendingReviewTitle || activeTab.fileName }}
+          </div>
+          <div class="text-caption text-medium-emphasis">
+            Highlight text to add Review Notes ({{ ws.reviewComments.length }} notes), Quick Edit, or Approve.
+          </div>
+        </div>
+      </div>
+      <div class="d-flex align-center ga-2 flex-grow-1 justify-end">
+        <input
+          v-model="reviewSummaryNote"
+          type="text"
+          class="amd-review-summary-input"
+          placeholder="Optional summary note for agent..."
+        />
+        <v-btn
+          size="small"
+          color="warning"
+          variant="tonal"
+          prepend-icon="mdi-comment-edit-outline"
+          @click="handleRequestChangesReview"
+        >
+          Send Feedback
+        </v-btn>
+        <v-btn
+          size="small"
+          color="success"
+          variant="flat"
+          prepend-icon="mdi-check"
+          @click="handleApproveReview"
+        >
+          Approve
+        </v-btn>
+      </div>
+    </div>
+
     <!-- Diff Banner when file changed on disk -->
     <div
       v-if="activeTab && activeTab.previousContent !== null"
@@ -567,6 +641,38 @@ onBeforeUnmount(() => {
       <v-btn color="primary" variant="tonal" @click="ws.closeTab(activeTab.id)">
         Close Tab
       </v-btn>
+    </div>
+
+    <!-- Quick Edit Mode -->
+    <div
+      v-else-if="activeTab?.editMode"
+      class="amd-edit-shell d-flex flex-column flex-grow-1 pa-4"
+    >
+      <div class="d-flex align-center justify-space-between mb-2">
+        <span class="text-caption font-weight-bold text-uppercase text-medium-emphasis">
+          Quick Edit — {{ activeTab.fileName }}
+        </span>
+        <div class="d-flex ga-2">
+          <v-btn size="small" variant="text" @click="activeTab.editMode = false">
+            Cancel
+          </v-btn>
+          <v-btn
+            size="small"
+            color="primary"
+            variant="flat"
+            prepend-icon="mdi-content-save"
+            @click="saveQuickEdit"
+          >
+            Save (Ctrl+S)
+          </v-btn>
+        </div>
+      </div>
+      <textarea
+        v-model="editDraft"
+        class="amd-edit-textarea flex-grow-1"
+        spellcheck="false"
+        @keydown.ctrl.s.prevent="saveQuickEdit"
+      />
     </div>
 
     <!-- Diff View Mode -->
@@ -808,5 +914,43 @@ onBeforeUnmount(() => {
   border-left: 3px solid #ff4757;
   text-decoration: line-through;
   opacity: 0.82;
+}
+
+.amd-review-gate {
+  background: rgba(var(--v-theme-primary), 0.12);
+  border-bottom: 1px solid rgba(var(--v-theme-primary), 0.35);
+  flex-shrink: 0;
+}
+
+.amd-review-summary-input {
+  width: 240px;
+  max-width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(var(--v-border-color), 0.3);
+  background: rgb(var(--v-theme-surface));
+  color: rgb(var(--v-theme-on-surface));
+  font-size: 12.5px;
+  outline: none;
+}
+
+.amd-edit-shell {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.amd-edit-textarea {
+  width: 100%;
+  resize: none;
+  padding: 16px;
+  border-radius: 8px;
+  border: 1px solid rgba(var(--v-border-color), 0.25);
+  background: rgb(var(--v-theme-surface));
+  color: rgb(var(--v-theme-on-surface));
+  font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+  font-size: 14px;
+  line-height: 1.6;
+  outline: none;
 }
 </style>

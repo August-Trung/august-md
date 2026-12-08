@@ -57,6 +57,29 @@ pub struct ReviewCommentRecord {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ReviewSessionRecord {
+    pub id: String,
+    pub file_path: String,
+    pub title: String,
+    pub status: String,
+    pub summary_note: String,
+    pub user_edited: bool,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentConfigStatus {
+    pub id: String,
+    pub name: String,
+    pub config_path: String,
+    pub detected: bool,
+    pub connected: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AppBootstrap {
     pub settings: HashMap<String, String>,
     pub workspaces: Vec<WorkspaceRecord>,

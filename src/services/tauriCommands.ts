@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import type {
   AgentArtifactItem,
+  AgentConfigStatus,
   AppBootstrap,
   MarkdownFilePayload,
   OpenTabInput,
@@ -34,6 +35,10 @@ export const tauriCommands = {
 
   exportHtmlFile(path: string, htmlContent: string): Promise<void> {
     return invoke('export_html_file', { path, htmlContent })
+  },
+
+  saveMarkdownFile(path: string, content: string): Promise<void> {
+    return invoke('save_markdown_file', { path, content })
   },
 
   watchPaths(paths: string[]): Promise<void> {
@@ -110,5 +115,27 @@ export const tauriCommands = {
 
   clearReviewComments(filePath: string): Promise<void> {
     return invoke('clear_review_comments', { filePath })
+  },
+
+  submitReviewDecision(
+    reviewId: string,
+    status: string,
+    summaryNote: string,
+    userEdited: boolean,
+  ): Promise<void> {
+    return invoke('submit_review_decision', {
+      reviewId,
+      status,
+      summaryNote,
+      userEdited,
+    })
+  },
+
+  detectAgentConfigs(): Promise<AgentConfigStatus[]> {
+    return invoke('detect_agent_configs')
+  },
+
+  installMcpForAgent(agentId: string): Promise<string> {
+    return invoke('install_mcp_for_agent', { agentId })
   },
 }

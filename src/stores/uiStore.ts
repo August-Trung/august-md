@@ -25,6 +25,7 @@ export const useUiStore = defineStore('ui', () => {
   const findQuery = ref('')
   const findFocusTick = ref(0)
   const quickOpenVisible = ref(false)
+  const agentConnectVisible = ref(false)
   const mermaidModalSvg = ref<string | null>(null)
   const toastMessage = ref('')
   const toastColor = ref<'success' | 'error' | 'info'>('info')
@@ -109,6 +110,7 @@ export const useUiStore = defineStore('ui', () => {
     findQuery,
     findFocusTick,
     quickOpenVisible,
+    agentConnectVisible,
     mermaidModalSvg,
     toastMessage,
     toastColor,

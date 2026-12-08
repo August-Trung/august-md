@@ -66,6 +66,7 @@ function handlePrintPdf() {
         @click="ws.setActiveTab(tab.id)"
         @auxclick.middle.prevent="ws.closeTab(tab.id)"
       >
+        <span v-if="tab.pendingReviewId" class="amd-review-dot mr-1" title="Waiting for your review" />
         <v-icon size="15" class="mr-1 opacity-75">mdi-language-markdown-outline</v-icon>
         <span class="amd-tab-title text-truncate">{{ tab.fileName }}</span>
         <button
@@ -258,6 +259,26 @@ function handlePrintPdf() {
       <v-btn
         icon
         size="small"
+        :disabled="!ws.activeTab"
+        :color="ws.activeTab?.editMode ? 'primary' : undefined"
+        title="Quick Edit (Ctrl+E)"
+        @click="ws.activeTab && (ws.activeTab.editMode = !ws.activeTab.editMode)"
+      >
+        <v-icon size="18">mdi-pencil-outline</v-icon>
+      </v-btn>
+
+      <v-btn
+        icon
+        size="small"
+        title="Connect AI Agents (MCP)"
+        @click="ui.agentConnectVisible = true"
+      >
+        <v-icon size="18">mdi-robot-outline</v-icon>
+      </v-btn>
+
+      <v-btn
+        icon
+        size="small"
         :loading="updater.checking"
         :color="updater.availableUpdate ? 'primary' : undefined"
         :title="updater.availableUpdate ? `Update v${updater.availableUpdate.version} available` : 'Check for Updates'"
@@ -352,5 +373,19 @@ function handlePrintPdf() {
 .amd-tab-close:hover {
   opacity: 1;
   background: rgba(var(--v-theme-on-surface), 0.12);
+}
+
+.amd-review-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgb(var(--v-theme-primary));
+  flex-shrink: 0;
+  animation: amd-pulse 1.4s infinite;
+}
+
+@keyframes amd-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
 }
 </style>

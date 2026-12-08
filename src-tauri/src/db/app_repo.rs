@@ -7,7 +7,8 @@ use uuid::Uuid;
 
 use crate::error::AppResult;
 use crate::models::workspace::{
-    OpenTabInput, OpenTabRecord, RecentFileRecord, ReviewCommentRecord, WorkspaceRecord,
+    OpenTabInput, OpenTabRecord, RecentFileRecord, ReviewCommentRecord, ReviewSessionRecord,
+    WorkspaceRecord,
 };
 
 pub fn get_all_settings(conn: &Connection) -> AppResult<HashMap<String, String>> {
@@ -318,6 +319,90 @@ pub fn clear_review_comments(conn: &Connection, file_path: &str) -> AppResult<()
     conn.execute(
         "DELETE FROM review_comments WHERE lower(file_path) = lower(?1)",
         params![file_path],
+    )?;
+    Ok(())
+}
+
+pub fn set_runtime_value(conn: &Connection, key: &str, value: &str) -> AppResult<()> {
+    conn.execute(
+        "INSERT INTO app_runtime (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+pub fn get_runtime_value(conn: &Connection, key: &str) -> Option<String> {
+    conn.query_row(
+        "SELECT value FROM app_runtime WHERE key = ?1",
+        params![key],
+        |row| row.get(0),
+    )
+    .ok()
+}
+
+pub fn create_review_session(
+    conn: &Connection,
+    file_path: &str,
+    title: &str,
+) -> AppResult<ReviewSessionRecord> {
+    let id = Uuid::new_v4().to_string();
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        "INSERT INTO review_sessions (id, file_path, title, status, summary_note, user_edited, created_at, updated_at)
+         VALUES (?1, ?2, ?3, 'pending', '', 0, ?4, ?4)",
+        params![id, file_path, title, now],
+    )?;
+    Ok(ReviewSessionRecord {
+        id,
+        file_path: file_path.to_string(),
+        title: title.to_string(),
+        status: "pending".to_string(),
+        summary_note: String::new(),
+        user_edited: false,
+        created_at: now.clone(),
+        updated_at: now,
+    })
+}
+
+pub fn get_review_session(conn: &Connection, id: &str) -> AppResult<Option<ReviewSessionRecord>> {
+    let res = conn.query_row(
+        "SELECT id, file_path, title, status, summary_note, user_edited, created_at, updated_at
+         FROM review_sessions WHERE id = ?1",
+        params![id],
+        |row| {
+            Ok(ReviewSessionRecord {
+                id: row.get(0)?,
+                file_path: row.get(1)?,
+                title: row.get(2)?,
+                status: row.get(3)?,
+                summary_note: row.get(4)?,
+                user_edited: row.get::<_, i64>(5)? != 0,
+                created_at: row.get(6)?,
+                updated_at: row.get(7)?,
+            })
+        },
+    );
+    match res {
+        Ok(rec) => Ok(Some(rec)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub fn update_review_session(
+    conn: &Connection,
+    id: &str,
+    status: &str,
+    summary_note: &str,
+    user_edited: bool,
+) -> AppResult<()> {
+    let now = Utc::now().to_rfc3339();
+    conn.execute(
+        "UPDATE review_sessions
+         SET status = ?1, summary_note = ?2, user_edited = ?3, updated_at = ?4
+         WHERE id = ?5",
+        params![status, summary_note, if user_edited { 1 } else { 0 }, now, id],
     )?;
     Ok(())
 }
