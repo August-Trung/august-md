@@ -12,17 +12,23 @@ pub fn read_markdown_file(path: String) -> AppResult<MarkdownFilePayload> {
 }
 
 #[tauri::command]
-pub fn scan_workspace_tree(root_path: String) -> AppResult<Vec<TreeNode>> {
-    fs_service::scan_workspace_tree(&root_path)
+pub async fn scan_workspace_tree(root_path: String) -> AppResult<Vec<TreeNode>> {
+    tauri::async_runtime::spawn_blocking(move || fs_service::scan_workspace_tree(&root_path))
+        .await
+        .map_err(|e| crate::error::AppError::Internal(e.to_string()))?
 }
 
 #[tauri::command]
-pub fn search_workspace(
+pub async fn search_workspace(
     root_path: String,
     query: String,
     max_results: Option<usize>,
 ) -> AppResult<Vec<SearchFileResult>> {
-    fs_service::search_workspace(&root_path, &query, max_results.unwrap_or(50))
+    tauri::async_runtime::spawn_blocking(move || {
+        fs_service::search_workspace(&root_path, &query, max_results.unwrap_or(50))
+    })
+    .await
+    .map_err(|e| crate::error::AppError::Internal(e.to_string()))?
 }
 
 #[tauri::command]
@@ -57,8 +63,10 @@ pub fn check_path_type(path: String) -> String {
 }
 
 #[tauri::command]
-pub fn scan_agent_artifacts(extra_roots: Vec<String>) -> AppResult<Vec<AgentArtifactItem>> {
-    fs_service::scan_agent_artifacts(extra_roots)
+pub async fn scan_agent_artifacts(extra_roots: Vec<String>) -> AppResult<Vec<AgentArtifactItem>> {
+    tauri::async_runtime::spawn_blocking(move || fs_service::scan_agent_artifacts(extra_roots))
+        .await
+        .map_err(|e| crate::error::AppError::Internal(e.to_string()))?
 }
 
 #[tauri::command]

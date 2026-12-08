@@ -251,7 +251,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       return
     }
 
-    const name = rootPath.split(/[\\/]/).pop() ?? rootPath
+    const trimmed = rootPath.replace(/[\\/]+$/, '')
+    const name = rootPath.split(/[\\/]/).filter(Boolean).pop() ?? (trimmed || rootPath)
     const entry = reactive<OpenWorkspaceFolder>({
       id: `ws_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       name,
@@ -264,19 +265,17 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     leftMode.value = 'files'
 
     try {
-      const [tree, wsRec] = await Promise.all([
-        tauriCommands.scanWorkspaceTree(rootPath),
-        tauriCommands.upsertWorkspace(rootPath),
-      ])
+      const wsRec = await tauriCommands.upsertWorkspace(rootPath)
       entry.id = wsRec.id
-      entry.name = wsRec.name
-      entry.tree = tree
+      entry.name = wsRec.name || name
 
       const idx = workspaces.value.findIndex((w) => w.rootPath === wsRec.rootPath)
       if (idx > -1) {
         workspaces.value.splice(idx, 1)
       }
       workspaces.value.unshift(wsRec)
+
+      entry.tree = await tauriCommands.scanWorkspaceTree(rootPath)
     } catch (err) {
       const uiStore = useUiStore()
       uiStore.showToast(
@@ -300,10 +299,14 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   async function removeWorkspaceFolder(id: string): Promise<void> {
+    const target = openWorkspaces.value.find((w) => w.id === id)
     openWorkspaces.value = openWorkspaces.value.filter((w) => w.id !== id)
     workspaces.value = workspaces.value.filter((w) => w.id !== id)
     try {
       await tauriCommands.removeWorkspace(id)
+      if (target?.rootPath) {
+        await tauriCommands.removeWorkspace(target.rootPath)
+      }
     } catch {
       // Ignore
     }

@@ -23,6 +23,12 @@ const IGNORED_DIRS: &[&str] = &[
     ".vscode",
     ".idea",
     "__pycache__",
+    "$Recycle.Bin",
+    "System Volume Information",
+    "Windows",
+    "Recovery",
+    "ProgramData",
+    "WinSxS",
 ];
 
 pub fn is_markdown_file(path: &Path) -> bool {
@@ -102,19 +108,32 @@ pub fn scan_workspace_tree(root_path: &str) -> AppResult<Vec<TreeNode>> {
         )));
     }
 
-    build_dir_children(root, 0)
+    let mut visited = 0usize;
+    build_dir_children(root, 0, &mut visited)
 }
 
-fn build_dir_children(dir: &Path, depth: usize) -> AppResult<Vec<TreeNode>> {
-    if depth > 14 {
+fn build_dir_children(dir: &Path, depth: usize, visited: &mut usize) -> AppResult<Vec<TreeNode>> {
+    if depth > 8 || *visited > 20_000 {
         return Ok(Vec::new());
     }
 
-    let entries = fs::read_dir(dir)?;
+    let entries = match fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(err) => {
+            if depth == 0 {
+                return Err(err.into());
+            }
+            return Ok(Vec::new());
+        }
+    };
     let mut dirs: Vec<TreeNode> = Vec::new();
     let mut files: Vec<TreeNode> = Vec::new();
 
     for entry_res in entries {
+        *visited += 1;
+        if *visited > 20_000 {
+            break;
+        }
         let Ok(entry) = entry_res else {
             continue;
         };
@@ -123,7 +142,7 @@ fn build_dir_children(dir: &Path, depth: usize) -> AppResult<Vec<TreeNode>> {
             continue;
         };
 
-        if name.starts_with('.') && name != ".github" {
+        if (name.starts_with('.') && name != ".github") || name.starts_with('$') {
             continue;
         }
 
@@ -132,10 +151,10 @@ fn build_dir_children(dir: &Path, depth: usize) -> AppResult<Vec<TreeNode>> {
         };
 
         if ft.is_dir() {
-            if IGNORED_DIRS.contains(&name) {
+            if IGNORED_DIRS.iter().any(|ignored| ignored.eq_ignore_ascii_case(name)) {
                 continue;
             }
-            let children = build_dir_children(&path, depth + 1)?;
+            let children = build_dir_children(&path, depth + 1, visited)?;
             if !children.is_empty() {
                 dirs.push(TreeNode {
                     name: name.to_string(),

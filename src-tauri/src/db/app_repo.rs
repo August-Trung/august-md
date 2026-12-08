@@ -60,10 +60,12 @@ pub fn list_workspaces(conn: &Connection) -> AppResult<Vec<WorkspaceRecord>> {
 
 pub fn upsert_workspace(conn: &Connection, root_path: &str) -> AppResult<WorkspaceRecord> {
     let now = Utc::now().to_rfc3339();
+    let trimmed = root_path.trim_end_matches(['\\', '/']);
     let name = Path::new(root_path)
         .file_name()
         .and_then(|n| n.to_str())
-        .unwrap_or(root_path)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(if trimmed.is_empty() { root_path } else { trimmed })
         .to_string();
 
     let existing_id: Option<String> = conn
@@ -111,7 +113,10 @@ pub fn toggle_workspace_pin(conn: &Connection, id: &str, is_pinned: bool) -> App
 }
 
 pub fn remove_workspace(conn: &Connection, id: &str) -> AppResult<()> {
-    conn.execute("DELETE FROM workspaces WHERE id = ?1", params![id])?;
+    conn.execute(
+        "DELETE FROM workspaces WHERE id = ?1 OR lower(root_path) = lower(?1)",
+        params![id],
+    )?;
     Ok(())
 }
 
